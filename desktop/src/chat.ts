@@ -38,7 +38,7 @@ export function buildChat(): HTMLElement {
   let started = 0;
   let ticker: ReturnType<typeof setInterval> | undefined;
   const log = h('div', { class: 'chat-log' });
-  const input = h('textarea', { class: 'chat-input', rows: 1 });
+  const input = h('textarea', { class: 'chat-input', rows: 1, placeholder: t.chatPlaceholder });
   const sendBtn = h('button', { class: 'send-btn' }, icon('send', 15));
   const toggleBtn = h('button', { class: 'icon-btn ghosty' }, icon(open ? 'chevDown' : 'chevUp'));
   const clearBtn = h('button', { class: 'icon-btn ghosty' }, icon('trash', 14));
@@ -143,13 +143,14 @@ export function buildChat(): HTMLElement {
   input.addEventListener('focus', () => { if (!open) setOpen(true); });
   sendBtn.addEventListener('click', () => void send());
   toggleBtn.addEventListener('click', () => setOpen(!open));
+  window.addEventListener('pc:toggle-chat', () => { dock.classList.toggle('hidden'); if (!dock.classList.contains('hidden')) input.focus(); });
   clearBtn.addEventListener('click', () => { history = []; persist(); render(); });
 
   dock.append(
     log,
     h('div', { class: 'chat-bar' },
       h('span', { class: 'ai-badge' }, icon('sparkle', 14)),
-      input, clearBtn, toggleBtn, sendBtn),
+      input, clearBtn, toggleBtn, sendBtn, h('i', { class: 'chat-glow' })),
   );
   render();
   return dock;

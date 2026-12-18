@@ -6,21 +6,10 @@ import { h, modal, toast, icon } from './ui';
 import { TZ, DEFAULT_TZ } from './tz';
 import { obsPrefs, obsStatus, onObsStatus, syncObsidian, detectVault } from './obsidian';
 import { obsidianVaults } from './api';
+import { prefs, applyAppearance, setPref, PALETTES } from './prefs';
+import { art } from './art';
 
-export const prefs = {
-  get theme() { return localStorage.getItem('pc.theme') || 'auto'; },
-  // Strength of the soft underlay behind the widget (new key so the lighter default applies).
-  get opacity() { return Number(localStorage.getItem('pc.veil') || '0.32'); },
-  get layer() { return localStorage.getItem('pc.layer') || 'bottom'; },
-  get taskbar() { return localStorage.getItem('pc.taskbar') === '1'; },
-};
-
-export function applyAppearance() {
-  const root = document.documentElement;
-  const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  root.dataset.theme = dark ? 'dark' : 'light';
-  root.style.setProperty('--alpha', String(prefs.opacity));
-}
+export { prefs, applyAppearance };
 
 export async function applyWindowPrefs() {
   await setLayer(prefs.layer).catch(() => {});
@@ -133,12 +122,39 @@ function googleTab(s: Settings | null, rerender: () => void): HTMLElement {
   );
 }
 
+/** A row of pill buttons; the chosen one gets an ink highlight. */
+function segPick(cur: string, opts: [string, string][], onPick: (v: string) => void) {
+  const wrap = h('div', { class: 'seg-pick' });
+  const render = (v: string) => wrap.replaceChildren(...opts.map(([k, l]) =>
+    h('button', { type: 'button', class: k === v ? 'on' : '', onclick: () => { onPick(k); render(k); } }, l)));
+  render(cur);
+  return wrap;
+}
+
+const PALETTE_INK: Record<string, string[]> = {
+  riso: ['#2b50ff', '#ff4f9a', '#ffc21a', '#00a88f'],
+  bauhaus: ['#1f4fb4', '#e63a2e', '#f4c20d', '#1a1a1a'],
+  matisse: ['#2342b0', '#ff6f59', '#3bb273', '#f2a93b'],
+  pastel: ['#6d7cf0', '#f49fbc', '#9ad4b5', '#f6c89f'],
+  ink: ['#2b2723', '#d23c2a', '#a39a8c', '#5e7d6b'],
+};
+
 function appearanceTab(): HTMLElement {
   const sel = (key: string, cur: string, opts: [string, string][], after?: () => void) =>
     h('select', { class: 'input', onchange: (e: Event) => { localStorage.setItem(key, (e.target as HTMLSelectElement).value); applyAppearance(); after?.(); } },
       ...opts.map(([v, l]) => h('option', { value: v, selected: v === cur }, l)));
-  const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: prefs.opacity, class: 'range' });
-  opacity.addEventListener('input', () => { localStorage.setItem('pc.veil', opacity.value); applyAppearance(); });
+  const opacity = h('input', { type: 'range', min: 0.3, max: 1, step: 0.01, value: prefs.opacity, class: 'range' });
+  opacity.addEventListener('input', () => setPref('pc.paper', opacity.value));
+
+  const palettes = h('div', { class: 'palette-pick' });
+  const renderPalettes = () => palettes.replaceChildren(...PALETTES.map((p) =>
+    h('button', { type: 'button', class: `pal-card ${prefs.palette === p ? 'on' : ''}`, onclick: () => { setPref('pc.palette', p); renderPalettes(); } },
+      h('span', { class: 'pal-swatch' }, ...PALETTE_INK[p].map((c, i) => h('i', { style: { background: c, '--i': String(i) } as any }))),
+      h('span', { class: 'pal-name' }, t.palettes[p]))));
+  renderPalettes();
+
+  const check = (key: string, on: boolean, label: string, after?: () => void) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked: on, onchange: (e: Event) => { setPref(key, (e.target as HTMLInputElement).checked ? '1' : '0'); after?.(); } }), label);
   const zones: string[] = (Intl as any).supportedValuesOf?.('timeZone') || [DEFAULT_TZ];
   const offsetOf = (z: string) => new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'shortOffset' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value.replace('GMT', 'UTC') || '';
   const tzSel = h('select', {
@@ -157,11 +173,25 @@ function appearanceTab(): HTMLElement {
     auto.addEventListener('change', () => void (auto.checked ? enableAutostart() : disableAutostart()).catch((e) => toast(String(e), 'error')));
   }
   return h('div', { class: 'tab-body' },
-    field(t.theme, sel('pc.theme', prefs.theme, [['auto', t.auto], ['light', t.light], ['dark', t.dark]])),
-    field(t.opacity, opacity),
+    h('div', { class: 'sec-title' }, t.artStyle),
+    field(t.palette, palettes),
+    field(t.backdrop, segPick(prefs.backdrop, [['paper', t.bdPaper], ['glass', t.bdGlass], ['bare', t.bdBare]], (v) => setPref('pc.backdrop', v))),
+    field(t.paperOpacity, opacity),
+    field(t.motion, segPick(prefs.motion, [['full', t.motionFull], ['calm', t.motionCalm], ['off', t.motionOff]], (v) => setPref('pc.motion', v))),
+    h('div', { class: 'row gap wrap' },
+      check('pc.particles', prefs.particles, t.particles),
+      check('pc.contours', prefs.contours, t.contours),
+      h('span', { class: 'spacer' }),
+      h('button', { type: 'button', class: 'btn ghost small', onclick: () => art.reshuffle() }, icon('shuffle', 13), t.reshuffle)),
+    h('div', { class: 'sec-title' }, t.display),
+    field(t.theme, segPick(prefs.theme, [['auto', t.auto], ['light', t.light], ['dark', t.dark]], (v) => setPref('pc.theme', v))),
+    h('div', { class: 'row gap' },
+      h('label', { class: 'field grow' }, h('span', {}, t.weekStart), segPick(String(prefs.weekStart), [['1', t.monday], ['0', t.sunday]], (v) => { setPref('pc.weekStart', v); store.fc?.setOption('firstDay', Number(v)); }))),
+    check('pc.weekNumbers', prefs.weekNumbers, t.weekNumbers, () => store.fc?.setOption('weekNumbers', prefs.weekNumbers)),
     field(t.timezone, tzSel),
-    field(t.layer, sel('pc.layer', prefs.layer, [['bottom', t.layerBottom], ['normal', t.layerNormal], ['top', t.layerTop]], () => void applyWindowPrefs())),
     field(t.language, sel('pc.lang', localStorage.getItem('pc.lang') || 'auto', [['auto', t.auto], ['zh', '中文'], ['en', 'English']], () => location.reload())),
+    h('div', { class: 'sec-title' }, t.windowSec),
+    field(t.layer, sel('pc.layer', prefs.layer, [['bottom', t.layerBottom], ['normal', t.layerNormal], ['top', t.layerTop]], () => void applyWindowPrefs())),
     h('label', { class: 'check' }, taskbar, t.showTaskbar),
     h('label', { class: 'check' }, auto, t.autostart),
   );

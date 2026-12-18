@@ -16,7 +16,15 @@ server/    Node 24 service (zero npm dependencies; node:sqlite) — REST API, AI
 - **Obsidian**: the Inbox stays in two-way sync with a note in your vault (default `00 - Inbox.md`). Each item is a task line ending in a hidden `%%pc:id%%` marker; add, edit, check off or delete lines in either place. Conflicts favour the note. Only one device writes the note at a time (server lease, automatic failover after 2 minutes). Configure under **Settings → Obsidian** (the vault is detected from Obsidian's own config).
 - **AI agent** (bottom chat box): any OpenAI-compatible endpoint with tool calling (DeepSeek, OpenAI, OpenRouter, NewAPI). It can list, search, create, update and delete events and to-dos, and find free time. Relative dates are resolved in your timezone. The API key is stored only on the server.
 - **Sync**: two-way Google Calendar sync. It's incremental (sync tokens), covers all your Google calendars, handles recurring events, and resolves conflicts by keeping the newer edit. There's also a read-only ICS feed.
-- Keyboard: `n` new event · `t` today · `←/→` navigate · `/` focus the AI box.
+- Keyboard: `n` new event · `t` today · `←/→` navigate · `1`–`5` switch view · `Ctrl/⌘+K` or `k` search & commands · `i` Inbox · `l` to-dos · `f` focus mode · `/` focus the AI box · `?` all shortcuts.
+
+### Look & feel (0.4 "Line & Layer")
+
+- **Art direction**: the widget is a sheet of paper with torn, wandering edges, outlined by a double hand-drawn ink line, with a small sun peeking out from behind it and soft riso shapes layered (multiply) on the paper. Serif display numerals (Instrument Serif, bundled locally), a pen circle around today, a highlighter mark on the active view, riso event chips with a misregistered offset print.
+- **Backdrop that survives loud wallpapers**: the paper is fairly opaque by default (Settings → Appearance → *Paper opacity*), with paper grain and fibres. *Glass* (translucent) and *Bare* (old floating look) are still available.
+- **Motion**: living contour lines (WebGL) that bend around the pointer and ripple when you click, drifting ink particles, parallax between the paper layers, ink ripples on click, a tear-off page turn when you change month/week (View Transitions), confetti when you tick off a to-do, staggered title reveals. *Motion: Full / Calm / Off* (defaults to Calm when the OS asks for reduced motion). It throttles itself: ~30 fps while you use it, a slow ambient tick when idle, a full stop after 3 idle minutes or when hidden.
+- **Palettes**: Riso, Bauhaus, Matisse, Pastel, Ink & seal — each in light and dark. *Reshuffle artwork* picks a new composition.
+- **New tools**: a command palette (search events across ±1 year, to-dos and the Inbox, jump to a date such as `2027-01-05`, `1/5`, `3月`, `明天`, `+10`, run any command, or hand the text to the AI); hover cards with an event's time, place, calendar and notes; a *now* chip in the top bar (a ring that fills as the day passes, plus what's on now / next — click to open it); focus mode; week start (Mon/Sun) and week numbers.
 
 ## Server (self-hosted)
 

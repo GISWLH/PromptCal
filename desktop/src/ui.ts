@@ -34,6 +34,18 @@ export const icon = (name: keyof typeof ICONS, size = 16) => {
   return span;
 };
 
+/** One-line drawings for empty states; every stroke draws itself in (CSS, pathLength=1). */
+const ART = {
+  plane: ['M6 34L58 10 44 54 32 38z', 'M32 38L58 10', 'M32 38l-2 12 8-7', 'M4 56c6-6 12-2 17-8s7-5 10-4'],
+  cup: ['M14 26h30v9a14 14 0 01-14 14h-2a14 14 0 01-14-14z', 'M44 30h3a6 6 0 010 12h-4', 'M25 19c-3-4 3-6 0-11M33 19c-3-4 3-6 0-11', 'M8 55c10 2 34 2 46-1'],
+};
+export function lineArt(name: keyof typeof ART, cls = '') {
+  const el = document.createElement('div');
+  el.className = `line-art ${cls}`;
+  el.innerHTML = `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ART[name].map((d, i) => `<path pathLength="1" style="animation-delay:${i * 180}ms" d="${d}"/>`).join('')}</svg>`;
+  return el;
+}
+
 export const ICONS = {
   left: '<path d="M15 18l-6-6 6-6"/>',
   right: '<path d="M9 18l6-6-6-6"/>',
@@ -55,6 +67,16 @@ export const ICONS = {
   repeat: '<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/>',
   toTodo: '<path d="M5 12h12M13 6l6 6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  focus: '<path d="M4 9V5a1 1 0 011-1h4M15 4h4a1 1 0 011 1v4M20 15v4a1 1 0 01-1 1h-4M9 20H5a1 1 0 01-1-1v-4"/><circle cx="12" cy="12" r="2.5"/>',
+  shuffle: '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  moon: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  palette: '<path d="M12 3a9 9 0 100 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 005-5C21 6.6 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  wave: '<path d="M2 12c2.5-4 5-4 7.5 0s5 4 7.5 0 3.5-3 5-2"/>',
+  chat: '<path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  arrowGo: '<path d="M7 17L17 7M8 7h9v9"/>',
 };
 
 export function toast(msg: string, kind: 'info' | 'error' = 'info', ms = 3500) {
@@ -72,7 +94,7 @@ export function modal(title: string, body: Node, footer: (Node | null)[] = [], c
   const close = () => { back.classList.add('out'); setTimeout(() => back.remove(), 160); document.removeEventListener('keydown', onKey); };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   const box = h('div', { class: `modal ${cls}` },
-    h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'icon-btn', onclick: close, title: 'Close' }, icon('x'))),
+    h('div', { class: 'modal-head' }, h('h3', {}, title), h('button', { class: 'icon-btn close-x', onclick: close, title: 'Close' }, icon('x'))),
     h('div', { class: 'modal-body' }, body),
     footer.some(Boolean) ? h("div", { class: "modal-foot" }, ...footer) : null,
   );

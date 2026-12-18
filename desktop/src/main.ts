@@ -1,4 +1,4 @@
-import { Calendar, type EventInput, type EventApi } from '@fullcalendar/core';
+import { Calendar, type EventInput, type EventApi, type ViewApi } from '@fullcalendar/core';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import listPlugin from '@fullcalendar/list';
@@ -6,6 +6,8 @@ import multiMonthPlugin from '@fullcalendar/multimonth';
 import interactionPlugin from '@fullcalendar/interaction';
 import zhLocale from '@fullcalendar/core/locales/zh-cn';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import '@fontsource/instrument-serif/400.css';
+import '@fontsource/instrument-serif/400-italic.css';
 import { api, ApiError, inTauri, openUrl, type CalEvent, type Settings } from './api';
 import { t, lang } from './i18n';
 import { store, loadCached, refreshAll, mutate, calById, loadTodos } from './store';
@@ -14,7 +16,13 @@ import { buildSidebar } from './sidebar';
 import { buildInbox } from './inbox';
 import { startObsidianSync } from './obsidian';
 import { buildChat } from './chat';
-import { openSettings, applyAppearance, applyWindowPrefs } from './settings';
+import { openSettings, applyWindowPrefs } from './settings';
+import { prefs, applyAppearance, setPref, isDark, PALETTES } from './prefs';
+import { art } from './art';
+import { pageTurn, burstFrom, stagger } from './fx';
+import { showCard, hideCard } from './hovercard';
+import { buildNow } from './now';
+import { openPalette, openShortcuts, setCommands, invalidateSearch } from './palette';
 import { h, icon, toast } from './ui';
 import { TZ, isoToFc, fcToIso, fcYmd, fcNow } from './tz';
 import './styles.css';
@@ -27,9 +35,11 @@ const VIEWS: [string, string][] = [['dayGridMonth', t.month], ['timeGridWeek', t
 let view = localStorage.getItem('pc.view') || 'dayGridMonth';
 let sidebarOpen = localStorage.getItem('pc.sidebar') !== '0';
 let inboxOpen = localStorage.getItem('pc.inboxOpen') !== '0';
+let focusMode = false;
 
 // ---------- layout ----------
 const titleEl = h('div', { class: 'title', 'data-tauri-drag-region': true });
+const segInk = h('i', { class: 'seg-ink' });
 const viewBtns = h('div', { class: 'seg' });
 const syncDot = h('span', { class: 'sync-dot' });
 
@@ -37,23 +47,28 @@ const win = inTauri ? getCurrentWindow() : null;
 const header = h('header', { class: 'topbar', 'data-tauri-drag-region': true },
   titleEl,
   h('div', { class: 'nav' },
-    h('button', { class: 'icon-btn', onclick: () => store.fc?.prev() }, icon('left')),
-    h('button', { class: 'btn ghost small today-btn', onclick: () => store.fc?.today() }, t.today),
-    h('button', { class: 'icon-btn', onclick: () => store.fc?.next() }, icon('right'))),
+    h('button', { class: 'icon-btn round', title: '←', onclick: () => go('prev') }, icon('left')),
+    h('button', { class: 'today-stamp', title: 'T', onclick: () => go('today') }, t.today),
+    h('button', { class: 'icon-btn round', title: '→', onclick: () => go('next') }, icon('right'))),
   h('div', { class: 'spacer', 'data-tauri-drag-region': true }),
+  buildNow(),
   viewBtns,
   h('div', { class: 'tools' },
     syncDot,
-    h('button', { class: 'icon-btn', onclick: () => toggleInbox() }, icon('inbox')),
-    h('button', { class: 'icon-btn', onclick: () => toggleSidebar() }, icon('list')),
-    h('button', { class: 'icon-btn', onclick: () => void openSettings(store.online ? 'appearance' : 'connection') }, icon('gear')),
-    inTauri ? h('button', { class: 'icon-btn', onclick: () => void win?.hide() }, icon('minus')) : null),
+    h('button', { class: 'icon-btn', title: `${t.kbSearch} (Ctrl+K)`, onclick: () => openPalette() }, icon('search')),
+    h('button', { class: 'icon-btn', title: `${t.inbox} (I)`, onclick: () => toggleInbox() }, icon('inbox')),
+    h('button', { class: 'icon-btn', title: `${t.todos} (L)`, onclick: () => toggleSidebar() }, icon('list')),
+    h('button', { class: 'icon-btn spin-hover', title: t.settings, onclick: () => void openSettings(store.online ? 'appearance' : 'connection') }, icon('gear')),
+    inTauri ? h('button', { class: 'icon-btn', title: t.hide, onclick: () => void win?.hide() }, icon('minus')) : null),
 );
 
 const calEl = h('div', { class: 'cal' });
 const main = h('main', { class: `body ${sidebarOpen ? '' : 'no-side'} ${inboxOpen ? '' : 'no-inbox'}` }, buildInbox(), h('div', { class: 'cal-wrap' }, calEl), buildSidebar());
 const shell = h('div', { class: 'shell' }, header, main, buildChat(), h('div', { class: 'resize-grip' }));
-document.getElementById('app')!.appendChild(shell);
+const appEl = document.getElementById('app')!;
+appEl.appendChild(shell);
+art.mount(appEl);
+requestAnimationFrame(() => document.documentElement.classList.add('ready'));
 
 // Frameless window: resize from the bottom-right grip.
 shell.querySelector('.resize-grip')!.addEventListener('mousedown', (e) => {
@@ -61,19 +76,31 @@ shell.querySelector('.resize-grip')!.addEventListener('mousedown', (e) => {
   void win?.startResizeDragging('SouthEast');
 });
 
+const relayout = () => setTimeout(() => store.fc?.updateSize(), 260);
+function applyPanes() {
+  main.classList.toggle('no-side', focusMode || !sidebarOpen);
+  main.classList.toggle('no-inbox', focusMode || !inboxOpen);
+  shell.classList.toggle('focus', focusMode);
+  relayout();
+}
 function toggleSidebar() {
   sidebarOpen = !sidebarOpen;
+  focusMode = false;
   localStorage.setItem('pc.sidebar', sidebarOpen ? '1' : '0');
-  main.classList.toggle('no-side', !sidebarOpen);
-  setTimeout(() => store.fc?.updateSize(), 220);
+  applyPanes();
 }
-
-function toggleInbox() {
-  inboxOpen = !inboxOpen;
+function toggleInbox(force?: boolean) {
+  inboxOpen = force ?? !inboxOpen;
+  focusMode = false;
   localStorage.setItem('pc.inboxOpen', inboxOpen ? '1' : '0');
-  main.classList.toggle('no-inbox', !inboxOpen);
-  setTimeout(() => store.fc?.updateSize(), 220);
+  applyPanes();
 }
+function toggleFocus() {
+  focusMode = !focusMode;
+  applyPanes();
+  if (focusMode) toast(t.focusOn);
+}
+window.addEventListener('pc:show-inbox', () => { if (!inboxOpen || focusMode) toggleInbox(true); });
 
 // Links never navigate the webview; they open in the system browser.
 document.addEventListener('click', (e) => {
@@ -83,11 +110,81 @@ document.addEventListener('click', (e) => {
   void openUrl(a.href);
 });
 
-function renderViewBtns() {
-  viewBtns.replaceChildren(...VIEWS.map(([v, label]) =>
-    h('button', { class: v === view ? 'active' : '', onclick: () => { view = v; localStorage.setItem('pc.view', v); store.fc?.changeView(v); renderViewBtns(); } }, label)));
+// ---------- view switcher with a sliding ink mark ----------
+function placeInk() {
+  const b = viewBtns.querySelector('button.active') as HTMLElement | null;
+  if (!b) return;
+  segInk.style.width = `${b.offsetWidth}px`;
+  segInk.style.transform = `translateX(${b.offsetLeft}px)`;
 }
-renderViewBtns();
+viewBtns.replaceChildren(segInk, ...VIEWS.map(([v, label], i) =>
+  h('button', { class: v === view ? 'active' : '', dataset: { v }, title: `${label} (${i + 1})`, onclick: () => setView(v) }, label)));
+new ResizeObserver(placeInk).observe(viewBtns);
+void document.fonts?.ready.then(placeInk);
+
+function setView(v: string) {
+  if (v === view) return;
+  view = v;
+  localStorage.setItem('pc.view', v);
+  viewBtns.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
+  placeInk();
+  pageTurn('swap', () => store.fc?.changeView(v), settled);
+}
+
+// ---------- page turns ----------
+let settle: (() => void) | null = null;
+const settled = () => new Promise<void>((r) => { settle = r; });
+function go(where: 'prev' | 'next' | 'today') {
+  const fcal = store.fc;
+  if (!fcal) return;
+  if (where === 'today') {
+    const now = fcNow().slice(0, 10);
+    const v = fcal.view;
+    const inView = fcYmd(v.currentStart) <= now && now < fcYmd(v.currentEnd);
+    if (inView) { titleEl.classList.remove('nudge'); void titleEl.offsetWidth; titleEl.classList.add('nudge'); return; }
+    const dir = now < fcYmd(v.currentStart) ? 'prev' : 'next';
+    pageTurn(dir, () => fcal.today(), settled);
+    return;
+  }
+  pageTurn(where, () => (where === 'prev' ? fcal.prev() : fcal.next()), settled);
+}
+
+// ---------- the title: a big serif numeral with a stacked caption ----------
+function isoWeek(d: Date) {
+  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const day = x.getUTCDay() || 7;
+  x.setUTCDate(x.getUTCDate() + 4 - day);
+  return Math.ceil(((x.getTime() - Date.UTC(x.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+}
+let titleKey = '';
+function renderTitle(v: ViewApi) {
+  const s = v.currentStart;
+  const e = new Date(v.currentEnd.getTime() - 86400000);
+  const L = lang === 'zh' ? 'zh-CN' : 'en-US';
+  const f = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString(L, { ...o, timeZone: 'UTC' });
+  let big: string, top: string, bottom: string;
+  if (v.type === 'dayGridMonth') { big = String(s.getUTCMonth() + 1).padStart(2, '0'); top = f(s, { month: 'long' }); bottom = String(s.getUTCFullYear()); }
+  else if (v.type === 'timeGridDay') { big = String(s.getUTCDate()); top = f(s, { weekday: 'long' }); bottom = f(s, { year: 'numeric', month: 'long' }); }
+  else if (v.type === 'multiMonthYear') { big = String(s.getUTCFullYear()); top = t.yearAll; bottom = ''; }
+  else {
+    big = `W${isoWeek(new Date(s.getTime() + 3 * 86400000))}`;
+    top = s.getUTCMonth() === e.getUTCMonth() ? f(s, { month: 'long' }) : `${f(s, { month: 'short' })} – ${f(e, { month: 'short' })}`;
+    bottom = lang === 'zh' ? `${s.getUTCDate()}–${e.getUTCDate()} 日 · ${e.getUTCFullYear()}` : `${s.getUTCDate()} – ${e.getUTCDate()}, ${e.getUTCFullYear()}`;
+  }
+  titleEl.title = v.title;
+  const key = `${v.type}|${big}|${top}|${bottom}`;
+  if (key === titleKey) return;
+  titleKey = key;
+  const squiggle = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  squiggle.setAttribute('class', 't-squiggle');
+  squiggle.setAttribute('viewBox', '0 0 120 12');
+  squiggle.setAttribute('preserveAspectRatio', 'none');
+  squiggle.innerHTML = '<path pathLength="1" d="M2 7c10-5 18 4 28 0s18-5 28 0 18 4 28 0 18-5 32-1"/>';
+  titleEl.replaceChildren(
+    h('span', { class: 't-big' }, ...stagger(big, 'ch', 0, 45)),
+    h('span', { class: 't-stack' }, h('span', { class: 't-top' }, top), bottom ? h('span', { class: 't-bottom' }, bottom) : null),
+    squiggle);
+}
 
 // ---------- calendar ----------
 const evColor = (e: CalEvent) => e.color || calById(e.calendarId)?.color || '#4f7cff';
@@ -113,8 +210,18 @@ function eventPayload(fe: EventApi) {
   return { allDay: false, start: fcToIso(s), end: fcToIso(e) };
 }
 
+/** A hand-drawn pen circle around today's date; it draws itself in. */
+function penCircle() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('class', 'pen-circle');
+  s.setAttribute('viewBox', '0 0 40 34');
+  s.innerHTML = '<path pathLength="1" d="M8 22C3 13 11 4 21 3.5 31 3 38 10 36.5 18 35 26 26 31 17.5 30.5 9 30 3.5 24 5 17 6 12 10 8.5 14 7"/>';
+  return s;
+}
+
 const CACHE_KEY = `cache.events.${TZ}`;
 let lastEvents: EventInput[] = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+let mountIdx = 0;
 
 const fc = new Calendar(calEl, {
   plugins: [dayGridPlugin, timeGridPlugin, listPlugin, multiMonthPlugin, interactionPlugin],
@@ -124,7 +231,8 @@ const fc = new Calendar(calEl, {
   locale: lang === 'zh' ? zhLocale : 'en',
   headerToolbar: false,
   height: '100%',
-  firstDay: 1,
+  firstDay: prefs.weekStart,
+  weekNumbers: prefs.weekNumbers,
   nowIndicator: true,
   navLinks: true,
   editable: true,
@@ -136,17 +244,27 @@ const fc = new Calendar(calEl, {
   dayHeaderContent: (arg) => {
     if (!arg.view.type.startsWith('timeGrid')) return true; // FullCalendar's own (timezone-safe) text
     const wd = arg.date.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', { weekday: 'short', timeZone: 'UTC' });
-    return { domNodes: [h('div', { class: 'day-head' }, h('span', {}, wd), h('span', { class: 'dn' }, String(arg.date.getUTCDate())))] };
+    const dn = h('span', { class: 'dn' }, String(arg.date.getUTCDate()));
+    if (arg.isToday) dn.appendChild(penCircle());
+    return { domNodes: [h('div', { class: 'day-head' }, h('span', { class: 'wd' }, wd), dn)] };
   },
-  dayCellContent: (arg) => (lang === 'zh' ? arg.dayNumberText.replace('日', '') : arg.dayNumberText),
-  weekNumbers: false,
+  dayCellContent: (arg) => {
+    const text = lang === 'zh' ? arg.dayNumberText.replace('日', '') : arg.dayNumberText;
+    if (!arg.isToday || arg.view.type.startsWith('timeGrid')) return text;
+    return { domNodes: [h('span', { class: 'dn-today' }, text, penCircle())] };
+  },
   scrollTime: '08:00:00',
   slotDuration: '00:30:00',
   eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
   slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
   multiMonthMaxColumns: 4,
   views: { listWeek: { listDayFormat: { weekday: 'long', month: 'short', day: 'numeric' }, listDaySideFormat: false } },
-  datesSet: (arg) => { titleEl.textContent = arg.view.title; },
+  datesSet: (arg) => {
+    renderTitle(arg.view);
+    mountIdx = 0;
+    settle?.();
+    settle = null;
+  },
   eventSources: [
     {
       id: 'events',
@@ -157,6 +275,8 @@ const fc = new Calendar(calEl, {
           lastEvents = rows.filter((e) => !hidden.has(e.calendarId)).map(toInput);
           localStorage.setItem(CACHE_KEY, JSON.stringify(lastEvents.slice(0, 1500)));
           setOnline(true);
+          invalidateSearch();
+          window.dispatchEvent(new Event('pc:now'));
           ok(lastEvents);
         } catch (e) {
           if (e instanceof ApiError && e.kind !== 'http') { setOnline(false, e); ok(lastEvents); }
@@ -178,13 +298,22 @@ const fc = new Calendar(calEl, {
     const td = arg.event.extendedProps.todo;
     const box = h('span', { class: `todo-check ${td.done ? 'on' : ''}` }, td.done ? icon('check', 10) : null);
     box.addEventListener('mousedown', (e) => e.stopPropagation());
-    box.addEventListener('click', (e) => { e.stopPropagation(); void mutate(() => api('PATCH', `/api/todos/${td.id}`, { done: !td.done }), 'todos'); });
+    box.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!td.done) burstFrom(box, 12);
+      void mutate(() => api('PATCH', `/api/todos/${td.id}`, { done: !td.done }), 'todos');
+    });
     return { domNodes: [h('div', { class: 'todo-chip' }, box, h('span', { class: 'todo-chip-title' }, arg.event.title))] };
   },
   eventDidMount: (arg) => {
     const ev: CalEvent | undefined = arg.event.extendedProps.ev;
     if (ev) arg.el.style.setProperty('--ev', evColor(ev));
+    arg.el.style.setProperty('--d', `${Math.min(mountIdx++, 24) * 22}ms`);
   },
+  eventMouseEnter: (info) => showCard(info.el, info.event),
+  eventMouseLeave: () => hideCard(),
+  eventDragStart: () => hideCard(),
+  eventResizeStart: () => hideCard(),
   select: (info) => {
     openEventEditor(info.allDay
       ? { startDate: fcYmd(info.start), endDate: fcYmd(info.end), allDay: true }
@@ -193,6 +322,7 @@ const fc = new Calendar(calEl, {
   },
   eventClick: (info) => {
     info.jsEvent.preventDefault();
+    hideCard();
     const p = info.event.extendedProps;
     if (p.kind === 'todo') openTodoEditor(p.todo);
     else openEventEditor({ event: p.ev });
@@ -215,6 +345,8 @@ const fc = new Calendar(calEl, {
     const el = info.draggedEl as HTMLElement;
     const id = el.dataset.id;
     if (!id) return;
+    const je = info.jsEvent as MouseEvent;
+    art.ripple(je.clientX, je.clientY, 2);
     const due = info.allDay ? fcYmd(info.date) : fcToIso(info.date);
     if (el.dataset.kind === 'inbox') await mutate(() => api('POST', `/api/inbox/${id}/promote`, { due }), 'all');
     else await mutate(() => api('PATCH', `/api/todos/${id}`, { due }), 'todos');
@@ -223,6 +355,28 @@ const fc = new Calendar(calEl, {
 store.fc = fc;
 fc.render();
 new ResizeObserver(() => fc.updateSize()).observe(calEl);
+
+// ---------- commands (palette) ----------
+const motionName = (m: string) => ({ full: t.motionFull, calm: t.motionCalm, off: t.motionOff } as Record<string, string>)[m];
+const nextPalette = () => PALETTES[(PALETTES.indexOf(prefs.palette) + 1) % PALETTES.length];
+setCommands(() => [
+  { id: 'new', label: t.newEvent, icon: 'plus', keys: 'N', run: () => openEventEditor({}) },
+  { id: 'today', label: t.cmdToday, icon: 'calendar', keys: 'T', run: () => go('today') },
+  ...VIEWS.map(([v, label], i) => ({ id: `view-${v}`, label: t.cmdView.replace('{v}', label), icon: 'calendar' as const, keys: String(i + 1), run: () => setView(v) })),
+  { id: 'inbox', label: t.cmdInbox, icon: 'inbox', keys: 'I', run: () => toggleInbox() },
+  { id: 'todos', label: t.cmdTodos, icon: 'list', keys: 'L', run: () => toggleSidebar() },
+  { id: 'focus', label: t.cmdFocus, icon: 'focus', keys: 'F', run: toggleFocus },
+  { id: 'chat', label: t.cmdChat, icon: 'chat', run: () => window.dispatchEvent(new Event('pc:toggle-chat')) },
+  { id: 'theme', label: t.cmdTheme, icon: 'moon', run: () => setPref('pc.theme', isDark() ? 'light' : 'dark') },
+  { id: 'palette', label: `${t.cmdPalette} · ${t.palettes[nextPalette()]}`, icon: 'palette', run: () => setPref('pc.palette', nextPalette()) },
+  {
+    id: 'motion', label: `${t.cmdMotion} · ${motionName(prefs.motion)}`, icon: 'wave',
+    run: () => { const order = ['full', 'calm', 'off']; const next = order[(order.indexOf(prefs.motion) + 1) % 3]; setPref('pc.motion', next); toast(`${t.motion} · ${motionName(next)}`); },
+  },
+  { id: 'reshuffle', label: t.reshuffle, icon: 'shuffle', run: () => art.reshuffle() },
+  { id: 'settings', label: t.cmdSettings, icon: 'gear', run: () => void openSettings('appearance') },
+  { id: 'keys', label: t.cmdShortcuts, icon: 'keyboard', keys: '?', run: openShortcuts },
+]);
 
 // ---------- connectivity & refresh ----------
 function setOnline(on: boolean, _err?: ApiError) {
@@ -266,12 +420,16 @@ async function boot() {
   setInterval(() => { if (document.visibilityState === 'visible') void loadTodos().catch(() => {}); }, 10 * 60000);
 }
 void boot().then(() => {
-  // Browser-only development hook for screenshots: ?open=new|settings
+  // Browser-only development hook for screenshots: ?open=new|settings|appearance|palette|keys
   if (inTauri || !import.meta.env.DEV) return;
-  const o = new URLSearchParams(location.search).get('open');
+  const q = new URLSearchParams(location.search);
+  const o = q.get('open');
   if (o === 'new') openEventEditor({ start: new Date(Date.now() + 86400000), allDay: false });
   if (o === 'settings') void openSettings('ai');
-  const ask = new URLSearchParams(location.search).get('ask');
+  if (o === 'appearance') void openSettings('appearance');
+  if (o === 'palette') openPalette(q.get('q') || '');
+  if (o === 'keys') openShortcuts();
+  const ask = q.get('ask');
   if (ask) {
     const box = document.querySelector('.chat-input') as HTMLTextAreaElement;
     box.value = ask;
@@ -280,11 +438,19 @@ void boot().then(() => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
   const tag = (e.target as HTMLElement).tagName;
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.querySelector('.modal-back')) return;
-  if (e.key === 'n') openEventEditor({});
-  else if (e.key === 't') fc.today();
-  else if (e.key === 'ArrowLeft') fc.prev();
-  else if (e.key === 'ArrowRight') fc.next();
-  else if (e.key === '/') { e.preventDefault(); (document.querySelector('.chat-input') as HTMLElement)?.focus(); }
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.querySelector('.modal-back, .palette-back') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k === 'n') openEventEditor({});
+  else if (k === 't') go('today');
+  else if (k === 'ArrowLeft') go('prev');
+  else if (k === 'ArrowRight') go('next');
+  else if (k === 'k') { e.preventDefault(); openPalette(); }
+  else if (k === 'i') toggleInbox();
+  else if (k === 'l') toggleSidebar();
+  else if (k === 'f') toggleFocus();
+  else if (k === '?') openShortcuts();
+  else if (/^[1-5]$/.test(k)) setView(VIEWS[Number(k) - 1][0]);
+  else if (k === '/') { e.preventDefault(); (document.querySelector('.chat-input') as HTMLElement)?.focus(); }
 });

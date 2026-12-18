@@ -3,7 +3,8 @@ import { api, type Todo } from './api';
 import { t, lang } from './i18n';
 import { store, mutate, onStore } from './store';
 import { openTodoEditor } from './editors';
-import { h, icon, parseYmd } from './ui';
+import { h, icon, parseYmd, lineArt } from './ui';
+import { burstFrom } from './fx';
 import { zToday, zYmd, zFormat } from './tz';
 
 function dueLabel(td: Todo): { text: string; cls: string } {
@@ -19,7 +20,10 @@ function dueLabel(td: Todo): { text: string; cls: string } {
 
 function todoItem(td: Todo) {
   const due = dueLabel(td);
-  const toggle = () => mutate(() => api('PATCH', `/api/todos/${td.id}`, { done: !td.done }), 'todos');
+  const toggle = (e: Event) => {
+    if (!td.done) burstFrom(e.currentTarget as Element);
+    return mutate(() => api('PATCH', `/api/todos/${td.id}`, { done: !td.done }), 'todos');
+  };
   return h('li', { class: `todo p${td.priority || 0} ${td.done ? 'done' : ''}`, dataset: { id: td.id, title: td.title } },
     h('button', { class: 'tick', onclick: toggle }, td.done ? icon('check', 12) : null),
     h('div', { class: 'todo-main', onclick: () => openTodoEditor(td) },
@@ -30,7 +34,7 @@ function todoItem(td: Todo) {
 }
 
 export function buildSidebar(): HTMLElement {
-  const input = h('input', { class: 'input add-todo', placeholder: '+' });
+  const input = h('input', { class: 'input add-todo', placeholder: `+  ${t.addTodo}` });
   input.addEventListener('keydown', async (e) => {
     if (e.key !== 'Enter' || !input.value.trim()) return;
     const title = input.value.trim();
@@ -55,10 +59,9 @@ export function buildSidebar(): HTMLElement {
     const nodate = open.filter((x) => !x.due).sort((a, b) => b.priority - a.priority || a.sort - b.sort);
     const done = store.todos.filter((x) => x.done);
     count.textContent = open.length ? String(open.length) : '';
-    list.replaceChildren(
-      ...[group(t.overdue, overdue, 'overdue'), group(t.today, todayL), group(t.upcoming, upcoming), group(t.noDate, nodate), group(t.completed, done, 'done')]
-        .filter(Boolean) as HTMLElement[],
-    );
+    const groups = [group(t.overdue, overdue, 'overdue'), group(t.today, todayL, 'today'), group(t.upcoming, upcoming), group(t.noDate, nodate), group(t.completed, done, 'done')]
+      .filter(Boolean) as HTMLElement[];
+    list.replaceChildren(...(open.length ? [] : [h('div', { class: 'empty' }, lineArt('cup'), h('span', {}, store.todos.length ? t.emptyDone : t.noTodos))]), ...groups);
 
     cals.replaceChildren(...store.calendars.map((c) =>
       h('label', { class: 'cal-item' },

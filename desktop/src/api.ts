@@ -11,7 +11,8 @@ if (!inTauri && import.meta.env.DEV) {
   if (q.get('lang')) localStorage.setItem('pc.lang', q.get('lang')!);
   if (q.get('theme')) localStorage.setItem('pc.theme', q.get('theme')!);
   if (q.get('view')) localStorage.setItem('pc.view', q.get('view')!);
-  if (q.get('veil')) localStorage.setItem('pc.veil', q.get('veil')!);
+  if (q.get('veil')) localStorage.setItem('pc.paper', q.get('veil')!);
+  for (const k of ['palette', 'motion', 'backdrop']) if (q.get(k)) localStorage.setItem(`pc.${k}`, q.get(k)!);
   // Simulated desktop wallpaper for screenshots: ?bg=<css background>
   if (q.get('bg')) document.documentElement.style.background = q.get('bg')!;
 }
