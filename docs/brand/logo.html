@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'IS'; src: url(fonts/instrument-serif-latin-400-normal.woff2); }
+@font-face { font-family: 'IS'; font-style: italic; src: url(fonts/instrument-serif-latin-400-italic.woff2); }
+html,body { margin:0; background: transparent; }
+body.sheet { background:#fff; }
+.row { display:flex; gap:28px; padding:24px; align-items:flex-end; }
+.cell { display:flex; flex-direction:column; align-items:center; gap:10px; font: 13px system-ui; color:#888; }
+.dark { background:#0d1117; padding:10px; border-radius:6px; display:flex; gap:14px; align-items:center; }
+#solo svg { display:block; }
+</style>
+<script src="lib.js"></script>
+<script src="node_modules/opentype.js/dist/opentype.min.js"></script>
+</head><body>
+<div id="solo"></div>
+<div class="row" id="row"></div>
+<script>
+// The PromptCal mark: a tear-off day page (cream, torn edge, double ink line) tilted on a blue riso
+// under-sheet, the sun peeking from behind, and the day circled in pink pen.
+// Text is converted to outlines so the exported SVG needs no fonts.
+const NS = 'http://www.w3.org/2000/svg';
+const P = new URLSearchParams(location.search);
+
+async function glyphPath(url, text, x, y, size, tracking = 0, anchor = 'middle') {
+  const font = opentype.parse(await (await fetch(url)).arrayBuffer());
+  let width = 0;
+  const glyphs = font.stringToGlyphs(text);
+  glyphs.forEach((g, i) => { width += g.advanceWidth * size / font.unitsPerEm + (i < glyphs.length - 1 ? tracking : 0); });
+  let cx = anchor === 'middle' ? x - width / 2 : x;
+  let d = '';
+  glyphs.forEach((g) => {
+    d += g.getPath(cx, y, size).toPathData(1);
+    cx += g.advanceWidth * size / font.unitsPerEm + tracking;
+  });
+  return d;
+}
+
+async function mark({ size = 512, small = false, tile = false, id = 'pc' } = {}) {
+  // geometry in a 512 box
+  const cx = 250, cy = 280, pw = 300, ph = 344, rot = -5;
+  const px = cx - pw / 2, py = cy - ph / 2;
+  const sw = small ? 2.2 : 1;               // stroke boost for tiny sizes
+  const paper = wobblyRect(px, py, pw, ph, 46, small ? 3 : 5, 7, 30);
+  const edge2 = wobblyRect(px + 2, py - 1, pw - 1, ph + 1, 48, small ? 2.5 : 4, 18, 36);
+  const under = wobblyRect(px, py, pw, ph, 44, 6, 23, 34);
+  const num = await glyphPath('fonts/instrument-serif-latin-400-italic.woff', '18', cx - 4, cy + 62, small ? 230 : 214, -10);
+  const loop = brushStroke(penLoop(cx - 2, cy + 2, 116, 90, { seed: 5, turns: 1.13, start: -2.55, rot: -.12 }), small ? 22 : 10.5, { seed: 2, minW: .22 });
+  const sq = brushStroke(squiggle(px + 34, py + 50, px + 104, 2.5, 3, 40), 4.2, { seed: 4, minW: .4 });
+  const f = (n) => `${id}-${n}`;
+  const defs = `<defs>
+    ${risoDefs(f('sun'), { seed: 4 })}
+    ${risoDefs(f('blue'), { seed: 9, rough: 2.6 })}
+    ${risoDefs(f('pink'), { seed: 13, rough: 1.4, freq: 1.4, cut: .6 })}
+    ${tile ? `<linearGradient id="${f('tile')}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#f3ecdf"/></linearGradient>` : ''}
+  </defs>`;
+  const g = `
+    ${tile ? `<rect x="0" y="0" width="512" height="512" rx="114" fill="url(#${f('tile')})"/>` : ''}
+    <g filter="url(#${f('sun')})"><circle cx="372" cy="128" r="${small ? 84 : 76}" fill="${INK.yellow}"/></g>
+    <g transform="rotate(${rot + 4} ${cx} ${cy}) translate(-24 22)"><g style="mix-blend-mode:multiply" filter="url(#${f('blue')})"><path d="${under}" fill="${INK.blue}"/></g></g>
+    <g transform="rotate(${rot} ${cx} ${cy})">
+      <path d="${paper}" fill="${INK.paper}"/>
+      <path d="${paper}" fill="none" stroke="${INK.ink}" stroke-width="${3.6 * sw}" stroke-linejoin="round"/>
+      ${small ? '' : `<path d="${edge2}" fill="none" stroke="${INK.blue}" stroke-width="2.8" style="mix-blend-mode:multiply" transform="translate(5 -4)"/>`}
+      ${small ? '' : `<path d="${sq}" fill="${INK.pink}"/>`}
+      <path d="${num}" fill="${INK.ink}"/>
+      <g filter="url(#${f('pink')})"><path d="${loop}" fill="${INK.pink}" style="mix-blend-mode:multiply"/></g>
+    </g>`;
+  // tile: shrink the art inside the macOS-style squircle
+  const body = tile ? `<rect x="0" y="0" width="512" height="512" rx="114" fill="url(#${f('tile')})"/><g transform="translate(256 262) scale(.80) translate(-256 -262)">${g.replace(/<rect[^>]*rx="114"[^>]*\/>/, '')}</g>` : g;
+  return `<svg xmlns="${NS}" width="${size}" height="${size}" viewBox="0 0 512 512">${defs}${body}</svg>`;
+}
+
+(async () => {
+  const mode = P.get('mode');
+  if (mode === 'solo') {
+    document.getElementById('solo').innerHTML = await mark({ size: +(P.get('size') || 512), small: P.get('small') === '1', tile: P.get('tile') === '1' });
+    document.body.dataset.ready = '1';
+    return;
+  }
+  document.body.classList.add('sheet');
+  const big = await mark({ id: 'a' });
+  const smallM = await mark({ id: 'b', small: true });
+  const tile = await mark({ id: 'c', tile: true });
+  const row = document.getElementById('row');
+  row.innerHTML = `
+    <div class="cell">${big.replace('width="512" height="512"', 'width="420" height="420"')}<div>mark</div></div>
+    <div class="cell">${tile.replace('width="512" height="512"', 'width="300" height="300"')}<div>app tile</div></div>
+    <div class="cell"><div style="display:flex;gap:14px;align-items:center">
+      ${[128, 64].map((s) => big.replace('width="512" height="512"', `width="${s}" height="${s}"`)).join('')}
+      ${[32, 16].map((s) => smallM.replace('width="512" height="512"', `width="${s}" height="${s}"`)).join('')}
+      </div>
+      <div style="display:flex;gap:14px;align-items:center">${[128, 64, 32].map((s) => tile.replace('width="512" height="512"', `width="${s}" height="${s}"`)).join('')}</div>
+      <div class="dark">${[64, 32].map((s) => tile.replace('width="512" height="512"', `width="${s}" height="${s}"`)).join('')}</div>
+      <div>sizes</div></div>`;
+  document.body.dataset.ready = '1';
+})();
+</script>
+</body></html>

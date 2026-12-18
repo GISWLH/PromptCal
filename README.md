@@ -1,82 +1,216 @@
-# PromptCal
+<p align="center">
+  <img src=".github/assets/header.png" alt="PromptCal: a paper calendar for your desktop, one you can simply talk to." width="100%">
+</p>
 
-A lightweight personal calendar that lives on the Windows desktop, with an AI agent chat box and two-way Google Calendar sync.
+<p align="center">
+  <a href="https://github.com/GISWLH/PromptCal/releases/latest"><img src="https://img.shields.io/badge/download-macOS%20%C2%B7%20Windows-1d1a17?style=for-the-badge&labelColor=ffc21a" alt="Download for macOS and Windows"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/v0.4-Line%20%26%20Layer-2b50ff?style=flat-square" alt="Version 0.4, Line & Layer">
+  <img src="https://img.shields.io/badge/Tauri-2-ffc21a?style=flat-square&logo=tauri&logoColor=1d1a17" alt="Tauri 2">
+  <img src="https://img.shields.io/badge/server-Node%2024%2C%20zero%20deps-00a88f?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 24 server with zero dependencies">
+  <img src="https://img.shields.io/badge/AI-any%20OpenAI--compatible%20model-ff4f9a?style=flat-square" alt="Works with any OpenAI-compatible model">
+  <a href="https://github.com/GISWLH/PromptCal/stargazers"><img src="https://img.shields.io/github/stars/GISWLH/PromptCal?style=flat-square&color=1d1a17&label=stars" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="#what-it-does"><b>Features</b></a> &nbsp;·&nbsp;
+  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
+  <a href="#talk-to-it"><b>AI assistant</b></a> &nbsp;·&nbsp;
+  <a href="#run-your-own-server"><b>Self-host</b></a> &nbsp;·&nbsp;
+  <a href="#sync"><b>Sync</b></a> &nbsp;·&nbsp;
+  <a href="#keyboard"><b>Keyboard</b></a> &nbsp;·&nbsp;
+  <a href="README.zh-CN.md"><b>中文</b></a>
+</p>
+
+<br>
+
+PromptCal is a calendar that lives **on** your desktop, drawn as a sheet of paper. The sheet has torn edges and a double ink outline, and a small sun peeks out from behind it. When you want something on it, type it the way you'd say it, for example `lunch w/ Mia fri 1pm`, and an AI agent puts it on the page.
+
+Your events, to-dos and notes live on **your own server**, not in someone's cloud. PromptCal syncs both ways with Google Calendar and keeps its Inbox in step with a note in your Obsidian vault.
+
+<p align="center">
+  <img src=".github/assets/hero.webp" alt="PromptCal's week view floating on a desktop: the Inbox on the left, to-dos on the right, and the AI box at the bottom confirming a new lunch" width="100%">
+</p>
+
+## What it does
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src=".github/assets/spot-desk.png" width="84" alt=""><br>
+      <b>Lives on your desktop</b><br>
+      A frameless paper widget that sits behind your windows, floats on top, or behaves like a normal window. It has a tray icon, can launch at login, and remembers where you left it.
+    </td>
+    <td width="33%" valign="top">
+      <img src=".github/assets/spot-talk.png" width="84" alt=""><br>
+      <b>Just say it</b><br>
+      Bring any OpenAI-compatible model that can call tools. It creates, moves and deletes events and to-dos, and finds free time. Dates like "next Friday" resolve in your timezone.
+    </td>
+    <td width="33%" valign="top">
+      <img src=".github/assets/spot-sync.png" width="84" alt=""><br>
+      <b>Two-way Google sync</b><br>
+      Incremental, across all your Google calendars, recurring events included. When both sides change, the newer edit wins. A read-only ICS feed covers every other calendar app.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src=".github/assets/spot-inbox.png" width="84" alt=""><br>
+      <b>Inbox ↔ Obsidian</b><br>
+      Catch thoughts and links in an Inbox that stays in two-way sync with a note in your vault. Drag an item onto the calendar and it becomes a to-do.
+    </td>
+    <td valign="top">
+      <img src=".github/assets/spot-inks.png" width="84" alt=""><br>
+      <b>Five inks, light and dark</b><br>
+      Riso, Bauhaus, Matisse, Pastel, and Ink & seal. Living contour lines, ink ripples, and a tear-off page turn. Set motion to Calm or Off, and it follows your system's reduced-motion setting.
+    </td>
+    <td valign="top">
+      <img src=".github/assets/spot-keys.png" width="84" alt=""><br>
+      <b>Keyboard first</b><br>
+      <kbd>⌘</kbd><kbd>K</kbd> searches events, to-dos and the Inbox. It also jumps to dates like <code>1/5</code>, <code>3月</code>, <code>明天</code> or <code>+10</code>, runs any command, or hands your text to the AI.
+    </td>
+  </tr>
+</table>
+
+### Five inks, light and dark
+
+<p align="center">
+  <img src=".github/assets/palettes.webp" alt="The same month in five palettes: Riso, Bauhaus, Matisse, Pastel, and Ink & seal" width="100%">
+</p>
+
+<p align="center">
+  <img src=".github/assets/hero-dark.webp" alt="PromptCal in dark mode on a warm wallpaper" width="86%">
+</p>
+
+### One box for everything
+
+<p align="center">
+  <img src=".github/assets/command-palette.webp" alt="The command palette finding 'Lunch with Mia' and offering to ask the AI" width="72%">
+</p>
+
+<details>
+<summary><b>Every feature, in detail</b></summary>
+<br>
+
+- **Desktop widget.** Frameless, with light and dark themes. The window can sit on the desktop behind other windows, act as a normal window, or stay on top. The paper is fairly opaque by default so loud wallpapers don't bleed through (Settings → Appearance → *Paper opacity*). *Glass* (translucent) and *Bare* (no paper) are there too.
+- **Calendar.** Month, week, day, agenda and year views. Click or drag to create an event, drag to move it, resize to change its length. Events can be all-day or recurring (daily, weekly, monthly, yearly), colored, and put on any of several calendars.
+- **To-dos.** A sidebar grouped into overdue, today, upcoming and no date, with priorities. Drag a to-do onto the calendar to schedule it; to-dos with a due date show on the calendar with a checkbox.
+- **Inbox.** A pane for thoughts, articles and links to deal with later. <kbd>Enter</kbd> captures a line, double-click edits it, and links open in your browser. Drag an item onto the calendar, or press →, to turn it into a to-do.
+- **Obsidian.** The Inbox stays in two-way sync with a note in your vault (`00 - Inbox.md` by default). Each item is a task line ending in a hidden `%%pc:id%%` marker, so you can add, edit, check off or delete lines in either place. When both sides change, the note wins. Only one device writes the note at a time (a server lease that fails over after 2 minutes). The vault is found from Obsidian's own config.
+- **AI agent.** Any OpenAI-compatible endpoint with tool calling: DeepSeek, OpenAI, OpenRouter, NewAPI. It can list, search, create, update and delete events and to-dos, and find free time. The API key is stored only on your server.
+- **Art direction.** A sheet of paper with torn, wandering edges and a double hand-drawn ink line. Riso shapes are layered on the paper and overprint each other. Serif numerals (Instrument Serif), a pen circle around today, a highlighter mark on the active view, and event chips printed slightly off-register.
+- **Motion.** Contour lines (WebGL) that bend around the pointer and ripple when you click, drifting ink particles, parallax between the paper layers, a tear-off page turn when you change month or week, and confetti when you tick off a to-do. Choose *Full*, *Calm* or *Off*. The animation runs at about 30 fps while you use it and slows to an occasional tick when you don't. It stops after 3 idle minutes or when the window is hidden.
+- **Small things.** Hover cards with an event's time, place, calendar and notes. A *now* chip in the top bar: a ring that fills as the day passes, plus what's on now and next. Focus mode, Monday or Sunday week start, and week numbers. *Reshuffle artwork* picks a new composition.
+
+</details>
+
+## Install
+
+PromptCal is two parts: the desktop app and a small server it talks to. Your data lives on the server, so every device you connect sees the same calendar. Set up the server first ([below](#run-your-own-server)); it gives you a `connection.json` to import on each device.
+
+### macOS (Apple Silicon)
+
+1. Download `PromptCal_*_aarch64.dmg` from [Releases](https://github.com/GISWLH/PromptCal/releases/latest) and drag PromptCal into Applications.
+2. The app is ad-hoc signed, so the first launch needs **right-click → Open**. Or run:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/PromptCal.app
+   ```
+3. Open **Settings → Server** and import your `connection.json`. Or copy the file to `~/Library/Application Support/app.promptcal.desktop/connection.json`.
+
+### Windows 10 / 11
+
+Run `PromptCal_*_x64-setup.exe` from [Releases](https://github.com/GISWLH/PromptCal/releases/latest), then import `connection.json` under **Settings → Server**. Or copy the file to `%APPDATA%\app.promptcal.desktop\connection.json`.
+
+### From source
+
+```bash
+cd desktop
+npm install
+npm run tauri dev      # run in development
+npm run tauri build    # build the app for the machine you're on
+```
+
+Releases are built by GitHub Actions ([`build.yml`](.github/workflows/build.yml)). Push a `vX.Y.Z` tag to publish a release with the macOS `.dmg` and the Windows installer. You can also run the workflow by hand and download the files from the run.
+
+## Talk to it
+
+Open **Settings → AI assistant**, enter a base URL (for example `https://api.deepseek.com`), an API key and a model (`deepseek-chat`, `deepseek-v4-flash`, …), then click **Test**. The key is stored on your server, never on the device. Then just type:
+
+| You type | PromptCal does |
+| --- | --- |
+| `lunch w/ Mia fri 1pm` | Adds *Lunch with Mia* this Friday, 13:00–14:00 |
+| `What's on Friday? Find me two free hours next week.` | Reads your calendar and suggests open slots |
+| `明天下午3点和老王开会一小时，在302会议室` | Adds a one-hour meeting tomorrow at 15:00, in room 302 |
+| `把下周的健身全部推迟一小时` | Moves every gym session next week one hour later |
+| `添加待办：周五前提交报告` | Adds a to-do, due Friday |
+
+## Run your own server
 
 ```
-desktop/   Tauri 2 app (Rust + TypeScript + FullCalendar) — frameless, semi-transparent desktop widget
-server/    Node 24 service (zero npm dependencies; node:sqlite) — REST API, AI agent, Google sync, ICS feed
+desktop/   Tauri 2 app (Rust + TypeScript + FullCalendar): the paper widget
+server/    Node 24 service with zero npm dependencies (node:sqlite): REST API, AI agent, Google sync, ICS feed
 ```
 
-## Features
-
-- **Desktop widget**: frameless and translucent with adjustable opacity, light and dark themes. The window can sit on the desktop (behind other windows), behave as a normal window, or stay always on top. It has a tray icon, can launch at startup, and remembers its size and position.
-- **Calendar**: month, week, day, agenda and year views. Click or drag a range to create an event, drag to move, resize to change duration. Events can be all-day, recurring (daily, weekly, monthly or yearly), colored, and assigned to one of several calendars.
-- **To-dos**: a sidebar grouped into overdue, today, upcoming and no date. Check items off and give them a priority. Drag a to-do onto the calendar to schedule it; to-dos with a due date appear on the calendar with a checkbox.
-- **Inbox**: a separate pane (left) for uncommitted thoughts, articles and links to process later. Enter captures a line, double-click edits, links open in the browser. Drag an item onto the calendar (or use →) to turn it into a to-do.
-- **Obsidian**: the Inbox stays in two-way sync with a note in your vault (default `00 - Inbox.md`). Each item is a task line ending in a hidden `%%pc:id%%` marker; add, edit, check off or delete lines in either place. Conflicts favour the note. Only one device writes the note at a time (server lease, automatic failover after 2 minutes). Configure under **Settings → Obsidian** (the vault is detected from Obsidian's own config).
-- **AI agent** (bottom chat box): any OpenAI-compatible endpoint with tool calling (DeepSeek, OpenAI, OpenRouter, NewAPI). It can list, search, create, update and delete events and to-dos, and find free time. Relative dates are resolved in your timezone. The API key is stored only on the server.
-- **Sync**: two-way Google Calendar sync. It's incremental (sync tokens), covers all your Google calendars, handles recurring events, and resolves conflicts by keeping the newer edit. There's also a read-only ICS feed.
-- Keyboard: `n` new event · `t` today · `←/→` navigate · `1`–`5` switch view · `Ctrl/⌘+K` or `k` search & commands · `i` Inbox · `l` to-dos · `f` focus mode · `/` focus the AI box · `?` all shortcuts.
-
-### Look & feel (0.4 "Line & Layer")
-
-- **Art direction**: the widget is a sheet of paper with torn, wandering edges, outlined by a double hand-drawn ink line, with a small sun peeking out from behind it and soft riso shapes layered (multiply) on the paper. Serif display numerals (Instrument Serif, bundled locally), a pen circle around today, a highlighter mark on the active view, riso event chips with a misregistered offset print.
-- **Backdrop that survives loud wallpapers**: the paper is fairly opaque by default (Settings → Appearance → *Paper opacity*), with paper grain and fibres. *Glass* (translucent) and *Bare* (old floating look) are still available.
-- **Motion**: living contour lines (WebGL) that bend around the pointer and ripple when you click, drifting ink particles, parallax between the paper layers, ink ripples on click, a tear-off page turn when you change month/week (View Transitions), confetti when you tick off a to-do, staggered title reveals. *Motion: Full / Calm / Off* (defaults to Calm when the OS asks for reduced motion). It throttles itself: ~30 fps while you use it, a slow ambient tick when idle, a full stop after 3 idle minutes or when hidden.
-- **Palettes**: Riso, Bauhaus, Matisse, Pastel, Ink & seal — each in light and dark. *Reshuffle artwork* picks a new composition.
-- **New tools**: a command palette (search events across ±1 year, to-dos and the Inbox, jump to a date such as `2027-01-05`, `1/5`, `3月`, `明天`, `+10`, run any command, or hand the text to the AI); hover cards with an event's time, place, calendar and notes; a *now* chip in the top bar (a ring that fills as the day passes, plus what's on now / next — click to open it); focus mode; week start (Mon/Sun) and week numbers.
-
-## Server (self-hosted)
+The server runs on an Ubuntu machine with Node 24 or later; the deploy script installs it over SSH and needs root there. From your computer:
 
 ```bash
 bash server/deploy/deploy.sh <ssh-host> <public-ip> 8790   # idempotent; also used for updates
 ```
 
-To run it with no arguments, put `SSH_HOST` and `PUBLIC_HOST` in `server/deploy/.env` (git-ignored).
+To run it with no arguments, put `SSH_HOST` and `PUBLIC_HOST` in `server/deploy/.env`. That file is git-ignored.
 
 The installer sets up:
-- A `promptcal` system user and systemd unit `promptcal.service` (sandboxed, auto-restart).
-- Code in `/opt/promptcal`, data in `/var/lib/promptcal` (SQLite, with a daily backup in `backups/` kept for 14 days), and secrets in `/etc/promptcal/env`.
-- HTTPS on port 8790, using a **private CA** generated on the server (`/etc/promptcal/ca.crt`). The desktop app pins this CA and trusts no public CAs. Every API call needs the bearer token.
+
+- A `promptcal` system user and a sandboxed, auto-restarting systemd unit, `promptcal.service`.
+- Code in `/opt/promptcal`, and data in `/var/lib/promptcal`: SQLite, with a daily backup kept for 14 days. Secrets go in `/etc/promptcal/env`.
+- HTTPS on port 8790 with a **private CA** generated on the server. The desktop app pins that CA and trusts no public one. Every request also needs a bearer token.
 - A UFW rule allowing `8790/tcp`.
 
-The deploy script writes `deploy-out/connection.json` (server URL, token and CA). It is git-ignored; keep it private. Import it in the app under **Settings → Server**, or copy it to `%APPDATA%\app.promptcal.desktop\connection.json`.
+The deploy script writes `deploy-out/connection.json`, which holds the server URL, token and CA. It's git-ignored: keep it private, and import the same file on every device. To follow the logs: `ssh <ssh-host> journalctl -u promptcal -f`.
 
-Logs: `ssh <ssh-host> journalctl -u promptcal -f`
+**Local development:** put `API_TOKEN=...` (and optionally `LLM_*`) in `server/.env`, then run `npm run dev` for plain HTTP on port 8790. `npm test` runs the tests, including the sync engine against a mock Google API.
 
-Local development: create `server/.env` with `API_TOKEN=...` (and optionally `LLM_*`), then `npm run dev` (HTTP on 8790). Run the tests with `npm test`; the sync engine is tested against a mock Google API.
+## Sync
 
-## Desktop
+### Google Calendar
 
-```bash
-cd desktop
-npm install
-npm run tauri dev      # development
-npm run tauri build    # -> src-tauri/target/release/bundle/nsis/PromptCal_*_x64-setup.exe
-```
+One-time setup:
 
-**macOS (Apple Silicon)** is built by GitHub Actions (`.github/workflows/build.yml`, `macos-14` runner): push a tag `vX.Y.Z` to publish a release with the `.dmg` and the Windows installer, or run the workflow manually and download the artifacts. The app is ad-hoc signed, so the first launch needs right-click → Open (or `xattr -dr com.apple.quarantine /Applications/PromptCal.app`). Import the same `connection.json` on every device; all devices share the server, so events, to-dos and the Inbox stay in sync.
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API**.
+2. Under **APIs & Services → OAuth consent screen**, choose *External* and add yourself as a **test user**. Publishing the app ("In production") stops refresh tokens from expiring after 7 days.
+3. Under **Credentials → Create credentials → OAuth client ID**, choose **Desktop app**.
+4. In PromptCal, open **Settings → Sync**, paste the client ID and secret, save, and click **Connect Google account**. Approve access in your browser.
 
-## AI assistant
+On first connect, your local calendar is linked to your primary Google calendar and its events are uploaded. Your other Google calendars are added automatically; read-only ones, such as holidays, are shown but can't be edited. Sync runs every 2 minutes, and a few seconds after any change.
 
-Open **Settings → AI assistant** and fill in the base URL (e.g. `https://api.deepseek.com`), the API key and the model (`deepseek-chat`, `deepseek-v4-flash`, …), then click Test. Example requests:
+### Obsidian
 
-- "明天下午3点和老王开会一小时，在302会议室"
-- "把下周的健身全部推迟一小时"
-- "What's on Friday? Find me two free hours next week."
-- "添加待办：周五前提交报告"
+Open **Settings → Obsidian** and pick your vault. The Inbox then mirrors a note in it (`00 - Inbox.md` by default), and edits flow both ways.
 
-## Google Calendar sync (one-time setup)
+<details>
+<summary><b>Phones and other calendar apps</b></summary>
+<br>
 
-1. Go to <https://console.cloud.google.com/>, create a project, and enable the **Google Calendar API**.
-2. Under **APIs & Services → OAuth consent screen**, choose External and add yourself as a **test user**. Publishing the app ("In production") keeps refresh tokens from expiring after 7 days.
-3. Under **Credentials → Create credentials → OAuth client ID**, choose application type **Desktop app**.
-4. In PromptCal, open **Settings → Sync**, paste the client ID and secret, save, then click **Connect Google account**. Your browser opens; approve access.
+Samsung Calendar shows Google calendars natively and edits them both ways. On the phone, open **Settings → Accounts**, add your Google account, and turn on Calendar sync. Then, in Samsung Calendar, open **☰ → Manage calendars** and turn on the Google calendars. Changes made on the phone reach Google, and PromptCal picks them up on the next sync.
 
-When you first connect, your local "My Calendar" is linked to your Google primary calendar and its existing events are uploaded. Your other Google calendars are added automatically; read-only ones (such as holidays) are shown but can't be edited. Sync runs every 2 minutes and a few seconds after any change.
+If you'd rather not use Google, **Settings → Sync** gives you a read-only ICS feed that any calendar app can subscribe to.
 
-## Samsung Calendar
+</details>
 
-Samsung Calendar shows Google calendars natively and two-way. On the phone, open **Settings → Accounts → add your Google account → enable Calendar sync**. In Samsung Calendar, go to **☰ → Manage calendars** and turn on the Google calendars. Changes made on the phone reach Google, and from there PromptCal, on the next sync.
+## Keyboard
 
-If you don't want to use Google, the **ICS feed** (Settings → Sync) is a read-only subscription URL that any calendar app can subscribe to.
+| Key | Action | Key | Action |
+| --- | --- | --- | --- |
+| <kbd>N</kbd> | New event | <kbd>⌘/Ctrl</kbd> <kbd>K</kbd> or <kbd>K</kbd> | Search and commands |
+| <kbd>T</kbd> | Today | <kbd>I</kbd> | Show or hide the Inbox |
+| <kbd>←</kbd> <kbd>→</kbd> | Previous / next | <kbd>L</kbd> | Show or hide to-dos |
+| <kbd>1</kbd>–<kbd>5</kbd> | Month, week, day, agenda, year | <kbd>F</kbd> | Focus mode |
+| <kbd>/</kbd> | Type to the AI | <kbd>?</kbd> | All shortcuts |
+
+<br>
+
+<p align="center">
+  <img src=".github/assets/logo.svg" width="76" alt="PromptCal logo"><br>
+  <sub>Printed in a few inks, on paper that sits on your desktop.<br>If PromptCal makes your days a little calmer, a ⭐ helps other people find it.</sub>
+</p>

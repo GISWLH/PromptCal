@@ -1,0 +1,7 @@
+{
+  "name": "promptcal-brand",
+  "private": true,
+  "type": "module",
+  "description": "Generators for the README artwork (header, logo, spots, screenshots)",
+  "dependencies": { "opentype.js": "^2.0.2", "puppeteer-core": "^26.3.0" }
+}

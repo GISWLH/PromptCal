@@ -8,3 +8,6 @@ server/data/
 deploy-out/
 *.pem
 *.key
+docs/brand/fonts/
+docs/brand/out/
+docs/brand/final/

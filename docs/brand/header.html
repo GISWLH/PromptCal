@@ -1,0 +1,183 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'IS'; src: url(fonts/instrument-serif-latin-400-normal.woff2); }
+@font-face { font-family: 'IS'; font-style: italic; src: url(fonts/instrument-serif-latin-400-italic.woff2); }
+@font-face { font-family: 'ISans'; src: url(fonts/InstrumentSans.ttf); font-weight: 100 900; font-stretch: 75% 100%; }
+@font-face { font-family: 'JBM'; src: url(fonts/JetBrainsMono.ttf); font-weight: 100 900; }
+@font-face { font-family: 'Hand'; src: url(fonts/Caveat.ttf); font-weight: 400 700; }
+html, body { margin: 0; background: #fff; }
+svg { display: block; }
+.serif { font-family: 'IS', serif; }
+.sans { font-family: 'ISans', sans-serif; }
+.mono { font-family: 'JBM', monospace; }
+.hand { font-family: 'Hand', cursive; }
+.mul { mix-blend-mode: multiply; }
+</style>
+<script src="lib.js"></script>
+</head><body>
+<svg id="art" xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560"></svg>
+<script>
+(async () => {
+const P = new URLSearchParams(location.search);
+const W = 1280, H = 560;
+const topo = await (await fetch('out/contours-header.json')).json();
+const svg = document.getElementById('art');
+const S = []; // markup chunks
+const ink = INK.ink;
+
+// ---------- defs ----------
+S.push(`<defs>
+  ${risoDefs('rSun', { seed: 4 })}
+  ${risoDefs('rBlue', { seed: 9, rough: 2.6 })}
+  ${risoDefs('rPink', { seed: 13, rough: 2.0 })}
+  ${risoDefs('rTeal', { seed: 21, rough: 2.0 })}
+  ${risoDefs('rFine', { seed: 31, rough: 1.0, freq: 1.5, cut: 0.6 })}
+  <filter id="paperTex" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 .45  0 0 0 0 .38  0 0 0 0 .3  0 0 0 -1.1 .62" result="g"/>
+    <feComposite in="g" in2="SourceGraphic" operator="in"/>
+  </filter>
+  <linearGradient id="fadeL" x1="0" x2="1" y1="0" y2="0">
+    <stop offset="0" stop-color="#000"/><stop offset=".43" stop-color="#000"/><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#fff"/>
+  </linearGradient>
+  <radialGradient id="fadeR" cx=".72" cy=".52" r=".55">
+    <stop offset="0" stop-color="#fff"/><stop offset=".72" stop-color="#fff"/><stop offset="1" stop-color="#000"/>
+  </radialGradient>
+  <mask id="topoMask" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">
+    <rect width="${W}" height="${H}" fill="url(#fadeL)"/>
+  </mask>
+  <mask id="topoMask2" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">
+    <rect width="${W}" height="${H}" fill="url(#fadeR)"/>
+  </mask>
+</defs>`);
+
+// ---------- contour field (behind everything) ----------
+{
+  let lines = '';
+  for (const p of topo.paths) {
+    const d = smoothPath(p.pts, p.closed);
+    const major = p.level % 5 === 2;
+    lines += `<path d="${d}" fill="none" stroke="${major ? INK.blue : ink}" stroke-width="${major ? 1.25 : 0.8}" stroke-opacity="${major ? 0.55 : 0.22}"/>`;
+  }
+  S.push(`<g mask="url(#topoMask)"><g mask="url(#topoMask2)">${lines}</g></g>`);
+}
+
+// ---------- the scene (right) ----------
+const cx = 935, cy = 286;            // page centre
+const pw = 312, ph = 392;            // page size
+const px = cx - pw / 2, py = cy - ph / 2;
+const rot = -4;
+
+// cut-paper shapes behind the page (multiply, riso grain)
+S.push(`<g filter="url(#rSun)"><circle cx="1088" cy="104" r="64" fill="${INK.yellow}"/></g>`);
+S.push(`<g class="mul" filter="url(#rTeal)"><path d="${blob(1166, 372, 66, 104, .22, 12, 30, .5)}" fill="${INK.teal}" opacity=".92"/></g>`);
+S.push(`<g class="mul" filter="url(#rPink)"><path d="${blob(1122, 470, 92, 62, .18, 5, 30, -.2)}" fill="${INK.pink}" opacity=".9"/></g>`);
+const under = wobblyRect(px, py, pw, ph, 40, 6, 23, 36);
+S.push(`<g transform="rotate(${rot + 3} ${cx} ${cy}) translate(-22 20)"><g class="mul" filter="url(#rBlue)"><path d="${under}" fill="${INK.blue}"/></g></g>`);
+
+// the paper
+const paper = wobblyRect(px, py, pw, ph, 38, 5, 7, 30);
+const edge2 = wobblyRect(px + 2, py - 1, pw - 1, ph + 1, 40, 4, 18, 38);
+let page = '';
+page += `<path d="${paper}" fill="${INK.paper}"/>`;
+page += `<path d="${paper}" fill="#000" filter="url(#paperTex)" opacity=".5"/>`;
+page += `<path d="${paper}" fill="none" stroke="${ink}" stroke-width="2.1" stroke-linejoin="round" opacity=".9"/>`;
+page += `<path d="${edge2}" fill="none" stroke="${INK.blue}" stroke-width="1.7" class="mul" transform="translate(4 -3)"/>`;
+// page header
+page += `<text x="${px + 30}" y="${py + 46}" class="sans" font-size="11.5" font-weight="650" letter-spacing="3.2" fill="${ink}" fill-opacity=".6">FRIDAY</text>`;
+page += `<text x="${px + pw - 30}" y="${py + 46}" text-anchor="end" class="sans" font-size="11.5" font-weight="650" letter-spacing="3.2" fill="${ink}" fill-opacity=".6">DEC · 2026</text>`;
+page += `<path d="${brushStroke(squiggle(px + 30, py + 60, px + 92, 2.5, 2.2, 40), 2.4, { seed: 4, minW: .4 })}" fill="${INK.pink}"/>`;
+// the numeral, circled
+page += `<text x="${cx - 4}" y="${py + 214}" text-anchor="middle" class="serif" font-style="italic" font-size="182" letter-spacing="-6" fill="${ink}">18</text>`;
+const loop = brushStroke(penLoop(cx - 2, py + 160, 98, 72, { seed: 5, turns: 1.13, start: -2.55, rot: -.12 }), 7.5, { seed: 2, minW: .22 });
+page += `<g filter="url(#rFine)"><path d="${loop}" fill="${INK.pink}" class="mul"/></g>`;
+// day agenda chips
+function chip(y, time, label, color, opts = {}) {
+  const x = px + 30, w = pw - 60, h = 34;
+  const r = wobblyRect(x, y, w, h, 9, 1.2, Math.round(y), 18);
+  let s = '';
+  s += `<g class="mul" filter="url(#rFine)"><path d="${r}" fill="${color}" fill-opacity="${opts.alpha ?? .22}"/></g>`;
+  s += `<path d="${r}" fill="none" stroke="${color}" stroke-width="1.4" transform="translate(2.5 -2)" class="mul"/>`;
+  s += `<rect x="${x + 9}" y="${y + 9}" width="3.2" height="${h - 18}" rx="1.6" fill="${color}"/>`;
+  s += `<text x="${x + 22}" y="${y + 22}" class="mono" font-size="11.5" font-weight="500" fill="${ink}" fill-opacity=".62">${time}</text>`;
+  s += `<text x="${x + 70}" y="${y + 22.5}" class="sans" font-size="14" font-weight="560" fill="${ink}">${label}</text>`;
+  if (opts.spark) s += `<path d="M${x + w - 22} ${y + 8} q1.2 7.6 7.6 8.6 q-6.4 1 -7.6 8.6 q-1.2 -7.6 -7.6 -8.6 q6.4 -1 7.6 -8.6z" fill="${INK.pink}"/>`;
+  return s;
+}
+page += chip(py + 252, '09:30', 'Stand-up', INK.blue);
+page += chip(py + 294, '13:00', 'Lunch with Mia', INK.pink, { spark: true, alpha: .3 });
+page += chip(py + 336, '18:30', 'Climbing', INK.teal);
+S.push(`<g transform="rotate(${rot} ${cx} ${cy})">${page}</g>`);
+
+// prompt bubble (bottom-left of the page), with an offset-print block behind it
+const rotPt = (x, y) => {
+  const t = rot * Math.PI / 180, dx = x - cx, dy = y - cy;
+  return [cx + dx * Math.cos(t) - dy * Math.sin(t), cy + dx * Math.sin(t) + dy * Math.cos(t)];
+};
+{
+  const bx = 584, by = 474, bw = 262, bh = 50;
+  const shape = wobblyRect(bx, by, bw, bh, 22, 1.6, 77, 22);
+  S.push(`<g transform="rotate(2.2 ${bx + bw / 2} ${by + bh / 2})">
+    <g class="mul" filter="url(#rSun)"><path d="${shape}" fill="${INK.yellow}" transform="translate(7 7)"/></g>
+    <path d="${shape}" fill="#fff"/>
+    <path d="${shape}" fill="none" stroke="${ink}" stroke-width="1.9"/>
+    <text x="${bx + 20}" y="${by + 31}" class="mono" font-size="14.5" fill="${INK.blue}" font-weight="700">›</text>
+    <text x="${bx + 38}" y="${by + 31}" class="mono" font-size="14.5" fill="${ink}">lunch w/ Mia fri 1pm</text>
+    <rect x="${bx + 222}" y="${by + 17}" width="8.5" height="18" fill="${INK.pink}"/>
+  </g>`);
+  // a hand-drawn arrow from the bubble, swinging up into the new event
+  const end = rotPt(px + 22, py + 294 + 17);
+  const p0 = [636, 466], p1 = [592, 418], p2 = [640, 372], p3 = end;
+  const a = [];
+  for (let i = 0; i <= 70; i++) {
+    const t = i / 70, u = 1 - t;
+    a.push([u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]]);
+  }
+  S.push(`<path d="${brushStroke(a, 2.8, { seed: 8, taperIn: .12, taperOut: .04, minW: .35 })}" fill="${ink}"/>`);
+  const q = a[a.length - 6], dx = end[0] - q[0], dy = end[1] - q[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+  const h1 = [end[0] - ux * 13 - uy * 7, end[1] - uy * 13 + ux * 7], h2 = [end[0] - ux * 13 + uy * 7, end[1] - uy * 13 - ux * 7];
+  S.push(`<path d="M${h1[0]} ${h1[1]} L${end[0]} ${end[1]} L${h2[0]} ${h2[1]}" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+  S.push(`<text x="606" y="356" class="hand" font-size="25" font-weight="600" fill="${INK.blue}" transform="rotate(-9 606 356)">just say it</text>`);
+}
+
+// ink motes
+{
+  const rnd = mulberry(11);
+  const spots = [[1210, 210], [1236, 292], [742, 214], [1040, 520], [870, 40], [1190, 70], [1250, 520], [980, 30]];
+  for (const [x, y] of spots) {
+    const k = Math.floor(rnd() * 4), c = [INK.blue, INK.pink, ink, INK.teal][Math.floor(rnd() * 4)], r = 2 + rnd() * 2.5;
+    if (k === 0) S.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" opacity=".75"/>`);
+    else if (k === 1) S.push(`<circle cx="${x}" cy="${y}" r="${r + 2.5}" fill="none" stroke="${c}" stroke-width="1.4" opacity=".75"/>`);
+    else if (k === 2) S.push(`<path d="M${x - r - 2} ${y}h${2 * r + 4}M${x} ${y - r - 2}v${2 * r + 4}" stroke="${c}" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>`);
+    else S.push(`<path d="M${x - 5} ${y + 2}l10 -4" stroke="${c}" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`);
+  }
+}
+
+// ---------- words (left) ----------
+const tx = 92;
+S.push(`<g transform="rotate(-4 ${tx + 92} 112)">
+  <path d="${wobblyRect(tx, 96, 184, 30, 7, 1.2, 4, 16)}" fill="none" stroke="${INK.blue}" stroke-width="1.8"/>
+  <text x="${tx + 92}" y="116" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" letter-spacing="2.6" fill="${INK.blue}">v0.4 · LINE &amp; LAYER</text>
+</g>`);
+// wordmark with a misregistered second ink
+S.push(`<text x="${tx + 3.5}" y="${258 + 3}" class="serif mul" font-style="italic" font-size="142" letter-spacing="-3" fill="${INK.pink}" opacity=".85">PromptCal</text>`);
+S.push(`<text x="${tx}" y="258" class="serif" font-style="italic" font-size="142" letter-spacing="-3" fill="${ink}">PromptCal</text>`);
+S.push(`<path d="${brushStroke(squiggle(tx + 6, 292, tx + 196, 4, 4.4, 90), 4.4, { seed: 6, minW: .3 })}" fill="${INK.pink}"/>`);
+// tagline (the highlighter is placed after measuring)
+S.push(`<text x="${tx}" y="346" class="serif" font-size="33" fill="${ink}">A paper calendar for your desktop,</text>`);
+S.push(`<g id="hl"></g><text id="t1" x="${tx}" y="388" class="serif" font-size="33" fill="${ink}">one you can simply </text><text id="t2" y="388" class="serif" font-size="33" font-style="italic" fill="${ink}">talk to.</text>`);
+S.push(`<text x="${tx + 1}" y="458" class="sans" font-size="13" font-weight="650" letter-spacing="2.6" fill="${ink}" fill-opacity=".58">MACOS · WINDOWS · AI AGENT · GOOGLE SYNC · OBSIDIAN</text>`);
+
+svg.innerHTML = S.join('\n');
+await document.fonts.ready;
+const t1 = document.getElementById('t1'), t2 = document.getElementById('t2');
+const x2 = tx + t1.getComputedTextLength() + 8.5;
+t2.setAttribute('x', x2);
+const w2 = t2.getComputedTextLength();
+document.getElementById('hl').outerHTML = `<g class="mul" filter="url(#rSun)"><path d="${wobblyRect(x2 - 6, 366, w2 + 4, 30, 6, 2.2, 9, 14)}" fill="${INK.yellow}" opacity=".9" transform="rotate(-1.2 ${x2 + w2 / 2} 381)"/></g>`;
+if (P.get('social')) { svg.setAttribute('height', 640); svg.setAttribute('viewBox', '0 -40 1280 640'); }
+document.body.dataset.ready = '1';
+})();
+</script>
+</body></html>

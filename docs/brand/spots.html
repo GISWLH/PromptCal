@@ -1,0 +1,103 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'IS'; font-style: italic; src: url(fonts/instrument-serif-latin-400-italic.woff2); }
+@font-face { font-family: 'JBM'; src: url(fonts/JetBrainsMono.ttf); font-weight: 100 900; }
+html, body { margin: 0; background: transparent; }
+body.sheet { background: #fff; }
+#row { display: flex; gap: 20px; padding: 20px; }
+svg { display: block; }
+.mul { mix-blend-mode: multiply; }
+</style>
+<script src="lib.js"></script>
+</head><body>
+<div id="row"></div>
+<script>
+// Feature spot illustrations: two riso inks + an ink line each, on transparent paper. 200×200.
+const P = new URLSearchParams(location.search);
+const ink = INK.ink;
+let n = 0;
+function svg(inner) {
+  n++;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+    <defs>${risoDefs('a' + n, { seed: 3 + n, rough: 1.6 })}${risoDefs('b' + n, { seed: 9 + n, rough: 1.4 })}</defs>
+    ${inner.replaceAll('#A', `url(#a${n})`).replaceAll('#B', `url(#b${n})`)}</svg>`;
+}
+const line = (pts, w = 2.6, seed = 1, o = {}) => `<path d="${brushStroke(pts, w, { seed, minW: .35, wobble: .08, ...o })}" fill="${ink}"/>`;
+
+const spots = {
+  // a tilted day page on a blue under-sheet, the sun peeking out
+  desk() {
+    const pg = wobblyRect(52, 58, 96, 110, 16, 2.4, 7, 18);
+    return svg(`
+      <g filter="#A"><circle cx="140" cy="60" r="30" fill="${INK.yellow}"/></g>
+      <g transform="rotate(4 100 113) translate(-12 10)"><g class="mul" filter="#B"><path d="${pg}" fill="${INK.blue}"/></g></g>
+      <g transform="rotate(-5 100 113)">
+        <path d="${pg}" fill="${INK.paper}"/><path d="${pg}" fill="none" stroke="${ink}" stroke-width="2.4"/>
+        <text x="98" y="132" text-anchor="middle" font-family="IS" font-style="italic" font-size="62" fill="${ink}" letter-spacing="-2">18</text>
+        <path d="${brushStroke(penLoop(98, 112, 34, 27, { seed: 5, start: -2.5 }), 4.2, { seed: 2, minW: .25 })}" fill="${INK.pink}" class="mul"/>
+      </g>`);
+  },
+  // a speech bubble with a prompt caret, overprinted on a blue disc
+  talk() {
+    const bub = `M44 62 q0 -18 18 -18 h76 q18 0 18 18 v44 q0 18 -18 18 h-48 l-24 22 l4 -22 h-8 q-18 0 -18 -18z`;
+    return svg(`
+      <g class="mul" filter="#B"><circle cx="124" cy="118" r="50" fill="${INK.blue}" opacity=".9"/></g>
+      <g class="mul" filter="#A"><path d="${bub}" fill="${INK.pink}" transform="translate(-4 4)"/></g>
+      <path d="${bub}" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linejoin="round" transform="translate(3 -3)"/>
+      <text x="60" y="101" font-family="JBM" font-weight="800" font-size="38" fill="${ink}">›</text>
+      <rect x="90" y="73" width="10" height="30" fill="${ink}"/>
+      <path d="M150 36 q2 12 12 14 q-10 2 -12 14 q-2 -12 -12 -14 q10 -2 12 -14z" fill="${INK.yellow}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/>`);
+  },
+  // two arrows chasing each other: blue and pink overprint
+  sync() {
+    const arc = (r0, a0, a1, cx = 100, cy = 100) => { const p = []; for (let i = 0; i <= 40; i++) { const a = a0 + (a1 - a0) * i / 40; p.push([cx + Math.cos(a) * r0, cy + Math.sin(a) * r0]); } return p; };
+    const A = arc(52, Math.PI * 1.05, Math.PI * 1.95), Bp = arc(52, Math.PI * .05, Math.PI * .95);
+    const tri = (p, q) => { const dx = p[0] - q[0], dy = p[1] - q[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, t = [p[0] + ux * 20, p[1] + uy * 20]; return `M${t[0]} ${t[1]} L${p[0] - uy * 22} ${p[1] + ux * 22} L${p[0] + uy * 22} ${p[1] - ux * 22}Z`; };
+    return svg(`
+      <g class="mul" filter="#A"><path d="${brushStroke(A, 22, { seed: 2, minW: .7, taperIn: .02, taperOut: .02 })}" fill="${INK.blue}"/><path d="${tri(A[40], A[37])}" fill="${INK.blue}"/></g>
+      <g class="mul" filter="#B"><path d="${brushStroke(Bp, 22, { seed: 4, minW: .7, taperIn: .02, taperOut: .02 })}" fill="${INK.pink}"/><path d="${tri(Bp[40], Bp[37])}" fill="${INK.pink}"/></g>
+      <path d="${smoothPath(A, false)}" fill="none" stroke="${ink}" stroke-width="1.8" transform="translate(4 -4)" opacity=".8"/>
+      <g filter="#A"><circle cx="100" cy="100" r="14" fill="${INK.yellow}"/></g>`);
+  },
+  // a stack of index cards: one ticked, one linked
+  inbox() {
+    const c = (seed) => wobblyRect(40, 58, 120, 74, 10, 2, seed, 16);
+    return svg(`
+      <g transform="rotate(-10 100 95) translate(-2 -16)"><g class="mul" filter="#B"><path d="${c(8)}" fill="${INK.teal}"/></g></g>
+      <g transform="rotate(7 100 95) translate(10 -6)"><g class="mul" filter="#A"><path d="${c(5)}" fill="${INK.yellow}"/></g></g>
+      <g transform="rotate(-2 100 110) translate(0 16)">
+        <path d="${c(3)}" fill="${INK.paper}"/><path d="${c(3)}" fill="none" stroke="${ink}" stroke-width="2.4"/>
+        <rect x="56" y="76" width="17" height="17" rx="4" fill="none" stroke="${ink}" stroke-width="2.4"/>
+        <path d="M59 84 l5 5 l10 -13" fill="none" stroke="${INK.pink}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+        ${line([[84, 85], [142, 84]], 3, 3)}${line([[56, 110], [124, 109]], 2.4, 5)}
+      </g>`);
+  },
+  // three inks overprinted: the palettes
+  inks() {
+    return svg(`
+      <g class="mul" filter="#A"><circle cx="78" cy="82" r="44" fill="${INK.yellow}"/></g>
+      <g class="mul" filter="#B"><circle cx="124" cy="86" r="44" fill="${INK.pink}"/></g>
+      <g class="mul" filter="#A"><circle cx="100" cy="126" r="44" fill="${INK.blue}" opacity=".92"/></g>
+      <circle cx="104" cy="121" r="44" fill="none" stroke="${ink}" stroke-width="2.2" opacity=".85"/>`);
+  },
+  // a key cap: ⌘ K
+  keys() {
+    const cap = wobblyRect(46, 46, 108, 100, 22, 1.8, 6, 16), top = wobblyRect(58, 54, 84, 74, 16, 1.4, 9, 14);
+    return svg(`
+      <g class="mul" filter="#B"><path d="${cap}" fill="${INK.blue}" transform="translate(-9 12)"/></g>
+      <path d="${cap}" fill="${INK.paper}"/><path d="${cap}" fill="none" stroke="${ink}" stroke-width="2.6"/>
+      <g class="mul" filter="#A"><path d="${top}" fill="${INK.yellow}" opacity=".7"/></g>
+      <path d="${top}" fill="none" stroke="${ink}" stroke-width="1.6" opacity=".6"/>
+      <text x="100" y="114" text-anchor="middle" font-family="IS" font-style="italic" font-size="64" fill="${ink}">K</text>
+      <text x="72" y="78" text-anchor="middle" font-family="JBM" font-size="16" fill="${ink}" opacity=".7">⌘</text>`);
+  },
+};
+
+const row = document.getElementById('row');
+const id = P.get('id');
+if (id) row.innerHTML = spots[id]();
+else { document.body.classList.add('sheet'); row.innerHTML = Object.keys(spots).map((k) => spots[k]()).join(''); }
+document.body.dataset.ready = '1';
+</script>
+</body></html>
