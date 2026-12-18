@@ -1,0 +1,156 @@
+import { api, ApiError } from './api';
+import { t } from './i18n';
+import { refreshAll } from './store';
+import { h, icon, escapeHtml } from './ui';
+import { TZ } from './tz';
+
+interface Msg { role: 'user' | 'assistant'; content: string; actions?: { summary: string; ok: boolean }[]; error?: boolean }
+interface Step { tool: string; detail: string; state: 'run' | 'ok' | 'fail' }
+interface AgentResult { reply: string; actions: { summary: string; ok: boolean }[] }
+
+const KEY = 'pc.chat';
+let history: Msg[] = JSON.parse(localStorage.getItem(KEY) || '[]');
+const persist = () => localStorage.setItem(KEY, JSON.stringify(history.slice(-40)));
+
+function md(s: string): string {
+  let x = escapeHtml(s);
+  x = x.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const lines = x.split('\n');
+  const out: string[] = [];
+  let inList = false;
+  for (const l of lines) {
+    const m = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(l);
+    if (m) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${m[1]}</li>`); continue; }
+    if (inList) { out.push('</ul>'); inList = false; }
+    out.push(l.trim() ? `<p>${l}</p>` : '');
+  }
+  if (inList) out.push('</ul>');
+  return out.join('');
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const stepLabel = (s: Step) => (t.steps as Record<string, string>)[s.tool] || s.tool;
+
+export function buildChat(): HTMLElement {
+  let open = localStorage.getItem('pc.chatOpen') !== '0';
+  let busy = false;
+  let steps: Step[] = [];
+  let started = 0;
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  const log = h('div', { class: 'chat-log' });
+  const input = h('textarea', { class: 'chat-input', rows: 1 });
+  const sendBtn = h('button', { class: 'send-btn' }, icon('send', 15));
+  const toggleBtn = h('button', { class: 'icon-btn ghosty' }, icon(open ? 'chevDown' : 'chevUp'));
+  const clearBtn = h('button', { class: 'icon-btn ghosty' }, icon('trash', 14));
+  const dock = h('section', { class: `chat ${open ? 'open' : ''}` });
+  const progress = h('div', { class: 'msg-row assistant' });
+
+  const renderProgress = () => {
+    const secs = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    const cur = steps.length ? steps[steps.length - 1] : { tool: 'think', detail: '', state: 'run' as const };
+    const done = steps.slice(0, -1).filter((s) => s.tool !== 'think');
+    progress.replaceChildren(h('div', { class: 'progress' },
+      ...done.map((s) => h('div', { class: `pstep ${s.state}` }, icon(s.state === 'fail' ? 'x' : 'check', 11),
+        h('span', {}, stepLabel(s)), s.detail ? h('span', { class: 'pdetail' }, s.detail) : null)),
+      h('div', { class: 'pstep cur' }, h('span', { class: 'spin' }),
+        h('span', {}, stepLabel(cur)), cur.detail ? h('span', { class: 'pdetail' }, cur.detail) : null,
+        h('span', { class: 'ptime' }, `${steps.filter((s) => s.tool !== 'think').length ? `${t.stepN.replace('{n}', String(steps.filter((s) => s.tool !== 'think').length))} · ` : ''}${secs}s`)),
+      h('div', { class: 'pbar' }, h('i'))));
+  };
+
+  const render = () => {
+    log.replaceChildren();
+    for (const m of history) {
+      const bubble = h('div', { class: `msg ${m.role} ${m.error ? 'error' : ''}` });
+      if (m.role === 'assistant') bubble.innerHTML = md(m.content);
+      else bubble.textContent = m.content;
+      const row = h('div', { class: `msg-row ${m.role}` }, bubble);
+      if (m.actions?.length) row.appendChild(h('div', { class: 'actions' }, ...m.actions.map((a) =>
+        h('span', { class: `action ${a.ok ? '' : 'fail'}` }, icon(a.ok ? 'check' : 'x', 11), a.summary))));
+      log.appendChild(row);
+    }
+    if (busy) { renderProgress(); log.appendChild(progress); }
+    dock.classList.toggle('has-log', log.childElementCount > 0);
+    log.scrollTop = log.scrollHeight;
+  };
+
+  const autosize = () => { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
+
+  /** Runs the agent as a background job and streams its steps; falls back to the blocking endpoint on old servers. */
+  async function runAgent(body: unknown): Promise<AgentResult> {
+    let id: string;
+    try {
+      id = (await api<{ id: string }>('POST', '/api/agent/jobs', body)).id;
+    } catch (e) {
+      if (e instanceof ApiError && e.kind === 'http' && /not found/i.test(e.message)) return api<AgentResult>('POST', '/api/agent/chat', body);
+      throw e;
+    }
+    for (;;) {
+      await sleep(450);
+      const j = await api<AgentResult & { status: string; steps: Step[]; error?: string }>('GET', `/api/agent/jobs/${id}`);
+      if (JSON.stringify(j.steps) !== JSON.stringify(steps)) { steps = j.steps || []; renderProgress(); log.scrollTop = log.scrollHeight; }
+      if (j.status === 'done') return j;
+      if (j.status === 'error') throw new ApiError('http', j.error || 'Agent failed');
+    }
+  }
+
+  async function send() {
+    const text = input.value.trim();
+    if (!text || busy) return;
+    if (!open) setOpen(true);
+    input.value = '';
+    autosize();
+    history.push({ role: 'user', content: text });
+    busy = true;
+    steps = [];
+    started = Date.now();
+    sendBtn.disabled = true;
+    dock.classList.add('busy');
+    ticker = setInterval(renderProgress, 1000);
+    render();
+    try {
+      const r = await runAgent({
+        messages: history.filter((m) => !m.error).slice(-16).map(({ role, content }) => ({ role, content })),
+        timezone: TZ,
+      });
+      history.push({ role: 'assistant', content: r.reply || '✓', actions: r.actions });
+      if (r.actions?.length) void refreshAll();
+    } catch (e) {
+      history.push({ role: 'assistant', content: e instanceof ApiError ? e.message : String(e), error: true });
+    } finally {
+      busy = false;
+      clearInterval(ticker);
+      dock.classList.remove('busy');
+      sendBtn.disabled = false;
+      persist();
+      render();
+      input.focus();
+    }
+  }
+
+  function setOpen(v: boolean) {
+    open = v;
+    localStorage.setItem('pc.chatOpen', v ? '1' : '0');
+    dock.classList.toggle('open', v);
+    toggleBtn.replaceChildren(icon(v ? 'chevDown' : 'chevUp'));
+    if (v) render();
+  }
+
+  input.addEventListener('input', autosize);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); }
+  });
+  input.addEventListener('focus', () => { if (!open) setOpen(true); });
+  sendBtn.addEventListener('click', () => void send());
+  toggleBtn.addEventListener('click', () => setOpen(!open));
+  clearBtn.addEventListener('click', () => { history = []; persist(); render(); });
+
+  dock.append(
+    log,
+    h('div', { class: 'chat-bar' },
+      h('span', { class: 'ai-badge' }, icon('sparkle', 14)),
+      input, clearBtn, toggleBtn, sendBtn),
+  );
+  render();
+  return dock;
+}

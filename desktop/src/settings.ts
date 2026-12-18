@@ -1,0 +1,218 @@
+import { enable as enableAutostart, disable as disableAutostart, isEnabled as autostartEnabled } from '@tauri-apps/plugin-autostart';
+import { api, getConnection, saveConnection, googleConnect, setLayer, setSkipTaskbar, inTauri, type Settings, ApiError } from './api';
+import { t } from './i18n';
+import { store, refreshAll, mutate } from './store';
+import { h, modal, toast, icon } from './ui';
+import { TZ, DEFAULT_TZ } from './tz';
+import { obsPrefs, obsStatus, onObsStatus, syncObsidian, detectVault } from './obsidian';
+import { obsidianVaults } from './api';
+
+export const prefs = {
+  get theme() { return localStorage.getItem('pc.theme') || 'auto'; },
+  // Strength of the soft underlay behind the widget (new key so the lighter default applies).
+  get opacity() { return Number(localStorage.getItem('pc.veil') || '0.32'); },
+  get layer() { return localStorage.getItem('pc.layer') || 'bottom'; },
+  get taskbar() { return localStorage.getItem('pc.taskbar') === '1'; },
+};
+
+export function applyAppearance() {
+  const root = document.documentElement;
+  const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.style.setProperty('--alpha', String(prefs.opacity));
+}
+
+export async function applyWindowPrefs() {
+  await setLayer(prefs.layer).catch(() => {});
+  await setSkipTaskbar(!prefs.taskbar).catch(() => {});
+}
+
+const errMsg = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
+const field = (label: string, ...c: (Node | string | null)[]) => h('label', { class: 'field' }, h('span', {}, label), ...c);
+const status = () => h('span', { class: 'status-line muted' });
+
+function connectionTab(): HTMLElement {
+  const url = h('input', { class: 'input', placeholder: 'https://your-server:8790' });
+  const token = h('input', { class: 'input', type: 'password', placeholder: '••••••••' });
+  const ca = h('textarea', { class: 'input mono', rows: 4, placeholder: '-----BEGIN CERTIFICATE-----' });
+  const bundle = h('textarea', { class: 'input mono', rows: 2, placeholder: '{"serverUrl": "...", "token": "...", "caPem": "..."}' });
+  const st = status();
+  void getConnection().then((c) => { url.value = c.serverUrl; if (c.hasToken) token.placeholder = '•••••••• (saved)'; if (c.hasCa) ca.placeholder = '(saved — paste to replace)'; });
+  const test = async () => {
+    try { await api('GET', '/api/version'); st.textContent = '✓ ' + t.connected; st.className = 'status-line ok'; await refreshAll(); }
+    catch (e) { st.textContent = '✗ ' + errMsg(e); st.className = 'status-line err'; }
+  };
+  const save = async () => {
+    try {
+      if (bundle.value.trim()) {
+        const b = JSON.parse(bundle.value);
+        await saveConnection(b.serverUrl, b.token, b.caPem ?? '');
+        bundle.value = '';
+      } else {
+        await saveConnection(url.value.trim(), token.value.trim() || undefined, ca.value.trim() ? ca.value : undefined);
+      }
+      toast(t.saved);
+      await test();
+    } catch (e) { st.textContent = '✗ ' + errMsg(e); st.className = 'status-line err'; }
+  };
+  return h('div', { class: 'tab-body' },
+    field(t.importBundle, bundle),
+    h('div', { class: 'divider' }),
+    field(t.serverUrl, url), field(t.token, token), field(t.caPem, ca),
+    h('div', { class: 'row gap' }, h('button', { class: 'btn primary', onclick: save }, t.save), h('button', { class: 'btn ghost', onclick: test }, t.test), st));
+}
+
+function aiTab(s: Settings | null): HTMLElement {
+  const base = h('input', { class: 'input', value: s?.llm.baseUrl || 'https://api.deepseek.com', list: 'llm-bases' });
+  const key = h('input', { class: 'input', type: 'password', placeholder: s?.llm.hasKey ? `${s.llm.keyHint} — ${t.keyKeep}` : 'sk-...' });
+  const model = h('input', { class: 'input', value: s?.llm.model || 'deepseek-chat', list: 'llm-models' });
+  const st = status();
+  const save = async () => {
+    await mutate(() => api('PUT', '/api/settings', { llm: { baseUrl: base.value, model: model.value, apiKey: key.value } }), 'none');
+    key.value = '';
+    toast(t.saved);
+  };
+  const test = async () => {
+    await save();
+    st.textContent = '…';
+    try { const r = await api('POST', '/api/agent/test'); st.textContent = `✓ ${r.model}: ${r.reply}`; st.className = 'status-line ok'; }
+    catch (e) { st.textContent = '✗ ' + errMsg(e); st.className = 'status-line err'; }
+  };
+  return h('div', { class: 'tab-body' },
+    h('datalist', { id: 'llm-bases' }, ...['https://api.deepseek.com', 'https://api.openai.com/v1', 'https://openrouter.ai/api/v1'].map((v) => h('option', { value: v }))),
+    h('datalist', { id: 'llm-models' }, ...['deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-flash', 'deepseek-v4-pro'].map((v) => h('option', { value: v }))),
+    field(t.baseUrl, base), field(t.apiKey, key), field(t.model, model),
+    h('div', { class: 'row gap' }, h('button', { class: 'btn primary', onclick: save }, t.save), h('button', { class: 'btn ghost', onclick: test }, t.test), st));
+}
+
+function googleTab(s: Settings | null, rerender: () => void): HTMLElement {
+  const g = s?.google;
+  const cid = h('input', { class: 'input', value: g?.clientId || '', placeholder: 'xxxx.apps.googleusercontent.com' });
+  const secret = h('input', { class: 'input', type: 'password', placeholder: g?.configured ? '•••••••• (saved)' : 'GOCSPX-...' });
+  const st = status();
+  const saveCreds = async () => {
+    await mutate(() => api('PUT', '/api/settings', { google: { clientId: cid.value, clientSecret: secret.value } }), 'none');
+    toast(t.saved);
+    rerender();
+  };
+  const connect = async () => {
+    st.textContent = '… browser';
+    try { const r = await googleConnect(); toast(`${t.connected}: ${r.email || ''}`); await refreshAll(); rerender(); }
+    catch (e) { st.textContent = '✗ ' + errMsg(e); st.className = 'status-line err'; }
+  };
+  const syncNow = async () => {
+    st.textContent = '…';
+    try { await api('POST', '/api/sync'); st.textContent = '✓'; st.className = 'status-line ok'; await refreshAll(); rerender(); }
+    catch (e) { st.textContent = '✗ ' + errMsg(e); st.className = 'status-line err'; }
+  };
+  const icsUrl = s?.icsPath ? `${localStorage.getItem('pc.serverUrlHint') || ''}${s.icsPath}` : null;
+
+  return h('div', { class: 'tab-body' },
+    h('p', { class: 'muted small' }, t.googleHelp),
+    field(t.googleClientId, cid), field(t.googleClientSecret, secret),
+    h('div', { class: 'row gap' },
+      h('button', { class: 'btn ghost', onclick: saveCreds }, t.save),
+      g?.connected
+        ? h('button', { class: 'btn ghost danger', onclick: async () => { await mutate(() => api('POST', '/api/google/disconnect'), 'none'); rerender(); } }, t.disconnect)
+        : h('button', { class: 'btn primary', disabled: !g?.configured || !inTauri, onclick: connect }, t.connectGoogle),
+      g?.connected ? h('button', { class: 'btn primary', onclick: syncNow }, icon('sync', 14), t.syncNow) : null,
+      st),
+    h('div', { class: 'kv' },
+      h('span', {}, 'Google'), h('b', { class: g?.connected ? 'ok' : '' }, g?.connected ? `${t.connected} · ${g.email || ''}` : t.notConnected),
+      h('span', {}, t.lastSync), h('span', {}, g?.lastSync ? new Date(g.lastSync).toLocaleString() : '—'),
+      g?.lastError ? h('span', {}, '⚠') : null, g?.lastError ? h('span', { class: 'err' }, g.lastError) : null),
+    g?.connected ? h('div', { class: 'sync-cals' },
+      h('div', { class: 'group-label' }, t.syncedCalendars),
+      ...store.calendars.filter((c) => c.googleId).map((c) =>
+        h('div', { class: 'sync-cal' },
+          h('span', { class: 'dot', style: { background: c.color } }), h('span', { class: 'grow' }, c.name, c.readonly ? h('span', { class: 'muted tiny' }, ` · ${t.readOnly}`) : null),
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: c.syncEnabled, onchange: (e: Event) => mutate(() => api('PATCH', `/api/calendars/${c.id}`, { syncEnabled: (e.target as HTMLInputElement).checked }), 'all') }), t.sync)))) : null,
+    s?.icsPath ? h('div', { class: 'field' }, h('span', {}, t.icsFeed),
+      h('div', { class: 'row gap' }, h('code', { class: 'ics grow' }, icsUrl || s.icsPath),
+        h('button', { class: 'btn ghost small', onclick: () => { void navigator.clipboard.writeText(icsUrl || s.icsPath!); toast(t.copied); } }, t.copy))) : null,
+  );
+}
+
+function appearanceTab(): HTMLElement {
+  const sel = (key: string, cur: string, opts: [string, string][], after?: () => void) =>
+    h('select', { class: 'input', onchange: (e: Event) => { localStorage.setItem(key, (e.target as HTMLSelectElement).value); applyAppearance(); after?.(); } },
+      ...opts.map(([v, l]) => h('option', { value: v, selected: v === cur }, l)));
+  const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: prefs.opacity, class: 'range' });
+  opacity.addEventListener('input', () => { localStorage.setItem('pc.veil', opacity.value); applyAppearance(); });
+  const zones: string[] = (Intl as any).supportedValuesOf?.('timeZone') || [DEFAULT_TZ];
+  const offsetOf = (z: string) => new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'shortOffset' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value.replace('GMT', 'UTC') || '';
+  const tzSel = h('select', {
+    class: 'input',
+    onchange: async (e: Event) => {
+      const v = (e.target as HTMLSelectElement).value;
+      localStorage.setItem('pc.tz', v);
+      await api('PUT', '/api/settings', { timezone: v }).catch(() => {});
+      location.reload();
+    },
+  }, ...[DEFAULT_TZ, ...zones.filter((z) => z !== DEFAULT_TZ)].map((z) => h('option', { value: z, selected: z === TZ }, `${offsetOf(z) || 'UTC'}  ${z}`)));
+  const taskbar = h('input', { type: 'checkbox', checked: prefs.taskbar, onchange: (e: Event) => { localStorage.setItem('pc.taskbar', (e.target as HTMLInputElement).checked ? '1' : '0'); void applyWindowPrefs(); } });
+  const auto = h('input', { type: 'checkbox', disabled: !inTauri });
+  if (inTauri) {
+    void autostartEnabled().then((v) => (auto.checked = v)).catch(() => {});
+    auto.addEventListener('change', () => void (auto.checked ? enableAutostart() : disableAutostart()).catch((e) => toast(String(e), 'error')));
+  }
+  return h('div', { class: 'tab-body' },
+    field(t.theme, sel('pc.theme', prefs.theme, [['auto', t.auto], ['light', t.light], ['dark', t.dark]])),
+    field(t.opacity, opacity),
+    field(t.timezone, tzSel),
+    field(t.layer, sel('pc.layer', prefs.layer, [['bottom', t.layerBottom], ['normal', t.layerNormal], ['top', t.layerTop]], () => void applyWindowPrefs())),
+    field(t.language, sel('pc.lang', localStorage.getItem('pc.lang') || 'auto', [['auto', t.auto], ['zh', '中文'], ['en', 'English']], () => location.reload())),
+    h('label', { class: 'check' }, taskbar, t.showTaskbar),
+    h('label', { class: 'check' }, auto, t.autostart),
+  );
+}
+
+function obsidianTab(): HTMLElement {
+  const on = h('input', { type: 'checkbox', checked: obsPrefs.enabled, disabled: !inTauri });
+  const vault = h('input', { class: 'input', value: obsPrefs.vault, list: 'obs-vaults', placeholder: 'D:\\…\\MyVault' });
+  const file = h('input', { class: 'input', value: obsPrefs.file });
+  const vaults = h('datalist', { id: 'obs-vaults' });
+  void obsidianVaults().then((vs) => vaults.replaceChildren(...vs.map((v) => h('option', { value: v }))));
+  if (!obsPrefs.vault) void detectVault().then((v) => { if (v) vault.value = v; });
+  const st = status();
+  const show = () => {
+    if (obsStatus.error) { st.textContent = '✗ ' + obsStatus.error; st.className = 'status-line err'; }
+    else if (!obsStatus.owner) { st.textContent = `${t.syncOwner} (${obsStatus.holder})`; st.className = 'status-line muted'; }
+    else if (obsStatus.lastSync) { st.textContent = `✓ ${t.syncedAt} ${new Date(obsStatus.lastSync).toLocaleTimeString()}`; st.className = 'status-line ok'; }
+  };
+  onObsStatus(show);
+  show();
+  const save = () => {
+    localStorage.setItem('pc.obs.on', on.checked ? '1' : '0');
+    localStorage.setItem('pc.obs.vault', vault.value.trim());
+    localStorage.setItem('pc.obs.file', file.value.trim() || '00 - Inbox.md');
+    void syncObsidian();
+  };
+  return h('div', { class: 'tab-body' },
+    vaults,
+    h('label', { class: 'check' }, on, t.obsidianSync),
+    field(t.vault, vault), field(t.inboxFile, file),
+    h('div', { class: 'row gap' }, h('button', { class: 'btn primary', onclick: save }, t.save), h('button', { class: 'btn ghost', onclick: () => void syncObsidian() }, icon('sync', 14), t.syncNow), st));
+}
+
+export async function openSettings(tab: 'connection' | 'ai' | 'google' | 'obsidian' | 'appearance' = 'connection') {
+  let s: Settings | null = null;
+  try { s = await api<Settings>('GET', '/api/settings'); } catch { /* not connected yet */ }
+  const conn = await getConnection();
+  if (conn.serverUrl) localStorage.setItem('pc.serverUrlHint', conn.serverUrl.replace(/\/+$/, ''));
+  const tabs: [typeof tab, string][] = [['connection', t.connection], ['ai', t.ai], ['google', t.google], ['obsidian', t.obsidian], ['appearance', t.appearance]];
+  const body = h('div', { class: 'settings' });
+  const nav = h('nav', { class: 'tabs' });
+  const pane = h('div', { class: 'pane' });
+  const show = async (k: typeof tab, reload = false) => {
+    tab = k;
+    if (reload) { try { s = await api<Settings>('GET', '/api/settings'); } catch { /* ignore */ } }
+    nav.replaceChildren(...tabs.map(([key, label]) => h('button', { class: `tab ${key === tab ? 'active' : ''}`, onclick: () => void show(key) }, label)));
+    pane.replaceChildren(
+      k === 'connection' ? connectionTab() : k === 'ai' ? aiTab(s) : k === 'google' ? googleTab(s, () => void show('google', true)) : k === 'obsidian' ? obsidianTab() : appearanceTab(),
+    );
+  };
+  body.append(nav, pane);
+  void show(tab);
+  modal(t.settings, body, [], 'wide');
+}

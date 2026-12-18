@@ -1,0 +1,71 @@
+# Builds the desktop app. Push a tag like v0.3.0 to publish a GitHub Release with the macOS (Apple Silicon) dmg
+# and the Windows installer; "Run workflow" builds without releasing (download from the run's artifacts).
+name: build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14            # Apple Silicon runner
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles app,dmg
+            bundle: desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          - os: windows-latest
+            target: ''
+            args: --bundles nsis
+            bundle: desktop/src-tauri/target/release/bundle/nsis/*.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Test Obsidian merge logic
+        run: node --test --disable-warning=ExperimentalWarning desktop/src/obsidian-merge.test.ts
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: ${{ matrix.args }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: PromptCal ${{ github.ref_name }}
+          releaseBody: |
+            macOS (Apple Silicon): open the .dmg and drag PromptCal to Applications. The app is ad-hoc signed, so the first
+            launch needs right-click → Open (or run `xattr -dr com.apple.quarantine /Applications/PromptCal.app`).
+            Windows: run the -setup.exe.
+          releaseDraft: false
+          prerelease: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PromptCal-${{ matrix.os }}
+          path: ${{ matrix.bundle }}
+          if-no-files-found: error
