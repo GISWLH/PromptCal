@@ -1,6 +1,6 @@
 import { enable as enableAutostart, disable as disableAutostart, isEnabled as autostartEnabled } from '@tauri-apps/plugin-autostart';
-import { api, getConnection, saveConnection, googleConnect, setLayer, setSkipTaskbar, inTauri, type Settings, ApiError } from './api';
-import { t } from './i18n';
+import { api, getConnection, saveConnection, googleConnect, setLayer, setSkipTaskbar, inTauri, type Settings, type SkillsState, type SkillInfo, type ReadPreview, ApiError } from './api';
+import { t, lang } from './i18n';
 import { store, refreshAll, mutate } from './store';
 import { h, modal, toast, icon } from './ui';
 import { TZ, DEFAULT_TZ } from './tz';
@@ -72,6 +72,73 @@ function aiTab(s: Settings | null): HTMLElement {
     h('datalist', { id: 'llm-models' }, ...['deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-flash', 'deepseek-v4-pro'].map((v) => h('option', { value: v }))),
     field(t.baseUrl, base), field(t.apiKey, key), field(t.model, model),
     h('div', { class: 'row gap' }, h('button', { class: 'btn primary', onclick: save }, t.save), h('button', { class: 'btn ghost', onclick: test }, t.test), st));
+}
+
+/** Settings → Skills: which sites the AI can read, login cookies for the walled ones, and a link tester. */
+function skillsTab(): HTMLElement {
+  const body = h('div', { class: 'tab-body' }, h('p', { class: 'muted small' }, t.skillsIntro));
+  const put = async (patch: unknown) => {
+    const r = await mutate(() => api<SkillsState>('PUT', '/api/skills', patch), 'none');
+    if (r) { toast(t.saved); render(r); }
+  };
+
+  const card = (k: SkillInfo) => {
+    const chip = !k.enabled ? h('span', { class: 'chip' }, t.skillOff)
+      : k.hasCookie ? h('span', { class: 'chip ok' }, icon('check', 11), t.skillCookieSaved)
+        : k.login === 'required' ? h('span', { class: 'chip warn' }, t.skillLimited)
+          : h('span', { class: 'chip ok' }, icon('check', 11), t.skillReady);
+    const on = h('input', { type: 'checkbox', checked: k.enabled, onchange: (e: Event) => void put({ skills: { [k.id]: { enabled: (e.target as HTMLInputElement).checked } } }) });
+    let cookieBox: HTMLElement | null = null;
+    if (k.login !== 'none') {
+      const inp = h('input', { class: 'input mono', type: 'password', autocomplete: 'off', placeholder: k.hasCookie ? t.cookieSavedPh.replace('{n}', k.cookieHint) : t.cookiePh });
+      cookieBox = h('div', { class: 'skill-cookie' },
+        h('div', { class: 'row gap' }, inp,
+          h('button', { class: 'btn small', onclick: () => { if (inp.value.trim()) void put({ skills: { [k.id]: { cookie: inp.value } } }); } }, t.save),
+          k.hasCookie ? h('button', { class: 'btn ghost small danger', onclick: () => void put({ skills: { [k.id]: { cookie: '' } } }) }, t.clearCookie) : null),
+        k.cookieHelp ? h('details', {}, h('summary', {}, t.howToCookie), h('p', {}, k.cookieHelp[lang]), h('p', { class: 'muted' }, t.cookieNote)) : null);
+    }
+    return h('div', { class: `skill-card ${k.enabled ? '' : 'off'}` },
+      h('div', { class: 'skill-head' }, h('b', { class: 'skill-name' }, k.name[lang]), chip, h('span', { class: 'spacer' }), h('label', { class: 'check' }, on)),
+      h('div', { class: 'muted small' }, k.desc[lang]),
+      cookieBox);
+  };
+
+  const url = h('input', { class: 'input grow', placeholder: t.tryLinkPh });
+  const result = h('div', { class: 'read-result', hidden: true });
+  const tryRead = async () => {
+    const u = url.value.trim();
+    if (!u) return;
+    result.hidden = false;
+    result.className = 'read-result';
+    result.replaceChildren(h('span', { class: 'spin' }), ` ${t.reading}`);
+    try {
+      const r = await api<ReadPreview>('POST', '/api/skills/read', { url: u });
+      result.replaceChildren(
+        h('div', { class: 'rr-title' }, r.title || '—'),
+        h('div', { class: 'muted' }, [r.site, r.author, r.published, t.readChars.replace('{n}', String(r.chars))].filter(Boolean).join(' · ')),
+        h('div', { class: 'rr-excerpt' }, r.excerpt.replace(/^## /gm, '')));
+    } catch (e) {
+      result.className = 'read-result err';
+      result.replaceChildren(`✗ ${errMsg(e)}`);
+    }
+  };
+  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void tryRead(); } });
+  const tester = h('div', { class: 'field skill-try' }, h('span', {}, t.tryLink),
+    h('div', { class: 'row gap' }, url, h('button', { class: 'btn ghost', onclick: () => void tryRead() }, icon('book', 14), t.read)), result);
+
+  const list = h('div', { class: 'skill-list' });
+  const top = h('div', { class: 'skill-top' });
+  const render = (st: SkillsState) => {
+    top.replaceChildren(
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.autoSummarize, onchange: (e: Event) => void put({ autoSummarize: (e.target as HTMLInputElement).checked }) }), t.autoSummarize),
+      h('p', { class: 'muted small' }, t.autoSummarizeHelp));
+    list.replaceChildren(...st.skills.map(card));
+  };
+  body.append(top, h('div', { class: 'sec-title' }, t.skillReaders), list, tester);
+  void api<SkillsState>('GET', '/api/skills').then(render).catch((e) => {
+    top.replaceChildren(h('p', { class: 'status-line err' }, e instanceof ApiError && /not found/i.test(e.message) ? t.skillsOldServer : `✗ ${errMsg(e)}`));
+  });
+  return body;
 }
 
 function googleTab(s: Settings | null, rerender: () => void): HTMLElement {
@@ -225,12 +292,12 @@ function obsidianTab(): HTMLElement {
     h('div', { class: 'row gap' }, h('button', { class: 'btn primary', onclick: save }, t.save), h('button', { class: 'btn ghost', onclick: () => void syncObsidian() }, icon('sync', 14), t.syncNow), st));
 }
 
-export async function openSettings(tab: 'connection' | 'ai' | 'google' | 'obsidian' | 'appearance' = 'connection') {
+export async function openSettings(tab: 'connection' | 'ai' | 'skills' | 'google' | 'obsidian' | 'appearance' = 'connection') {
   let s: Settings | null = null;
   try { s = await api<Settings>('GET', '/api/settings'); } catch { /* not connected yet */ }
   const conn = await getConnection();
   if (conn.serverUrl) localStorage.setItem('pc.serverUrlHint', conn.serverUrl.replace(/\/+$/, ''));
-  const tabs: [typeof tab, string][] = [['connection', t.connection], ['ai', t.ai], ['google', t.google], ['obsidian', t.obsidian], ['appearance', t.appearance]];
+  const tabs: [typeof tab, string][] = [['connection', t.connection], ['ai', t.ai], ['skills', t.skills], ['google', t.google], ['obsidian', t.obsidian], ['appearance', t.appearance]];
   const body = h('div', { class: 'settings' });
   const nav = h('nav', { class: 'tabs' });
   const pane = h('div', { class: 'pane' });
@@ -239,7 +306,7 @@ export async function openSettings(tab: 'connection' | 'ai' | 'google' | 'obsidi
     if (reload) { try { s = await api<Settings>('GET', '/api/settings'); } catch { /* ignore */ } }
     nav.replaceChildren(...tabs.map(([key, label]) => h('button', { class: `tab ${key === tab ? 'active' : ''}`, onclick: () => void show(key) }, label)));
     pane.replaceChildren(
-      k === 'connection' ? connectionTab() : k === 'ai' ? aiTab(s) : k === 'google' ? googleTab(s, () => void show('google', true)) : k === 'obsidian' ? obsidianTab() : appearanceTab(),
+      k === 'connection' ? connectionTab() : k === 'ai' ? aiTab(s) : k === 'skills' ? skillsTab() : k === 'google' ? googleTab(s, () => void show('google', true)) : k === 'obsidian' ? obsidianTab() : appearanceTab(),
     );
   };
   body.append(nav, pane);

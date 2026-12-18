@@ -1,4 +1,4 @@
-import { api, ApiError } from './api';
+import { api, ApiError, openUrl } from './api';
 import { t } from './i18n';
 import { refreshAll } from './store';
 import { h, icon, escapeHtml } from './ui';
@@ -12,19 +12,46 @@ const KEY = 'pc.chat';
 let history: Msg[] = JSON.parse(localStorage.getItem(KEY) || '[]');
 const persist = () => localStorage.setItem(KEY, JSON.stringify(history.slice(-40)));
 
+const shortUrl = (u: string) => { try { const x = new URL(u.replace(/&amp;/g, '&')); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? '/…' : ''); } catch { return u; } };
+const anchor = (url: string, label: string) => `<a class="link" href="${url}" data-url="${url}">${label}</a>`;
+
+/** Inline markdown on already-escaped text: code, bold, [label](url) and bare links. */
+function inline(x: string): string {
+  return x.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label: string, url: string) => anchor(url, label))
+    .replace(/(^|[\s(（:：])(https?:\/\/[^\s<（）]+[^\s<.,;:!?。，；：！？（）)])/g, (_, pre: string, url: string) => pre + anchor(url, shortUrl(url)));
+}
+
+const cells = (row: string) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+
+/** A small, safe markdown subset for assistant replies: paragraphs, lists, headings, tables, links. */
 function md(s: string): string {
-  let x = escapeHtml(s);
-  x = x.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-  const lines = x.split('\n');
+  const lines = escapeHtml(s).split('\n');
   const out: string[] = [];
   let inList = false;
-  for (const l of lines) {
+  const endList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*\|.*\|\s*$/.test(l)) {
+      endList();
+      const rows: string[][] = [];
+      let head = false;
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) {
+        if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i])) { head = rows.length === 1; continue; }
+        rows.push(cells(lines[i]));
+      }
+      i--;
+      out.push(`<table class="md-table">${rows.map((r, n) => `<tr>${r.map((c) => (head && n === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`)).join('')}</tr>`).join('')}</table>`);
+      continue;
+    }
+    const hd = /^\s*#{1,4}\s+(.*)$/.exec(l);
+    if (hd) { endList(); out.push(`<p class="md-h">${inline(hd[1])}</p>`); continue; }
     const m = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(l);
-    if (m) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${m[1]}</li>`); continue; }
-    if (inList) { out.push('</ul>'); inList = false; }
-    out.push(l.trim() ? `<p>${l}</p>` : '');
+    if (m) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+    endList();
+    out.push(l.trim() ? `<p>${inline(l)}</p>` : '');
   }
-  if (inList) out.push('</ul>');
+  endList();
   return out.join('');
 }
 
@@ -136,6 +163,13 @@ export function buildChat(): HTMLElement {
     if (v) render();
   }
 
+  // Links in replies open in the system browser; the webview never navigates away.
+  log.addEventListener('click', (e) => {
+    const a = (e.target as Element).closest<HTMLAnchorElement>('a[data-url]');
+    if (!a) return;
+    e.preventDefault();
+    void openUrl(a.dataset.url!);
+  });
   input.addEventListener('input', autosize);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); }

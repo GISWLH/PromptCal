@@ -12,7 +12,9 @@ import { refreshCalendarList, runSync, scheduleSync, startSyncLoop } from './syn
 import { agentChat, callLlm, getLlm, type Step } from './agent.ts';
 import { randomUUID } from 'node:crypto';
 import { buildIcs } from './ics.ts';
-import { batchInbox, createInbox, deleteInbox, inboxJson, listInbox, promoteInbox, takeLease, updateInbox } from './inbox.ts';
+import { batchInbox, createInbox, deleteInbox, getInbox, inboxJson, listInbox, promoteInbox, takeLease, updateInbox } from './inbox.ts';
+import { maybeDigest, queueDigest, resumeDigests } from './digest.ts';
+import { readUrl, SkillError, skillsStatus, updateSkills } from './skills/index.ts';
 import { HttpError, isValidTz, safeEqual } from './util.ts';
 
 type Handler = (ctx: { req: http.IncomingMessage; body: any; params: Record<string, string>; query: URLSearchParams }) => Promise<unknown> | unknown;
@@ -85,12 +87,31 @@ route('DELETE', '/api/todos/:id', ({ params }) => { deleteTodo(params.id); retur
 
 // ----- inbox -----
 route('GET', '/api/inbox', ({ query }) => listInbox({ includeDone: query.get('done') !== '0' }).map(inboxJson));
-route('POST', '/api/inbox', ({ body }) => inboxJson(createInbox(body.text, !!body.done)));
-route('POST', '/api/inbox/batch', ({ body }) => batchInbox(body.ops));
+// New items holding a bare link get read and summarized in the background (lang: the app's language).
+route('POST', '/api/inbox', ({ body }) => inboxJson(maybeDigest(createInbox(body.text, !!body.done), body.lang)));
+route('POST', '/api/inbox/batch', ({ body }) => {
+  const r = batchInbox(body.ops);
+  const queued = Object.values(r.created).map((id) => { try { return maybeDigest(getInbox(id), body.lang).meta; } catch { return null; } });
+  return queued.some(Boolean) ? { ...r, items: listInbox().map(inboxJson) } : r;
+});
+route('POST', '/api/inbox/:id/digest', ({ params, body }) => inboxJson(queueDigest(params.id, body.lang)));
 route('PATCH', '/api/inbox/:id', ({ params, body }) => inboxJson(updateInbox(params.id, body)));
 route('DELETE', '/api/inbox/:id', ({ params }) => { deleteInbox(params.id); return { ok: true }; });
 route('POST', '/api/inbox/:id/promote', ({ params, body }) => todoJson(promoteInbox(params.id, body.due)));
 route('POST', '/api/obsidian/lease', ({ body }) => takeLease(body.device));
+
+// ----- skills (link reading) -----
+route('GET', '/api/skills', () => skillsStatus());
+route('PUT', '/api/skills', ({ body }) => updateSkills(body || {}));
+route('POST', '/api/skills/read', async ({ body }) => {
+  try {
+    const r = await readUrl(String(body.url || ''), 100000);
+    return { skill: r.skill, title: r.title, author: r.author || null, site: r.site || null, published: r.published || null, chars: r.text.length, excerpt: r.text.slice(0, 400) };
+  } catch (e) {
+    if (e instanceof SkillError) throw new HttpError(422, `${e.message}${e.hint ? ` — ${e.hint}` : ''}`);
+    throw e;
+  }
+});
 
 // ----- agent -----
 route('POST', '/api/agent/chat', ({ body }) => {
@@ -208,4 +229,5 @@ server.requestTimeout = 180000;
 server.listen(config.port, config.host, () => {
   console.log(`PromptCal server on ${config.tlsCert ? 'https' : 'http'}://${config.host}:${config.port}`);
   startSyncLoop(config.syncIntervalSec);
+  resumeDigests();
 });

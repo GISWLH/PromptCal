@@ -426,6 +426,7 @@ void boot().then(() => {
   const o = q.get('open');
   if (o === 'new') openEventEditor({ start: new Date(Date.now() + 86400000), allDay: false });
   if (o === 'settings') void openSettings('ai');
+  if (o === 'skills') void openSettings('skills');
   if (o === 'appearance') void openSettings('appearance');
   if (o === 'palette') openPalette(q.get('q') || '');
   if (o === 'keys') openShortcuts();

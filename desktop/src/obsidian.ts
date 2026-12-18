@@ -1,6 +1,7 @@
 // Keeps the PromptCal Inbox and an Obsidian note in two-way sync (runs on the desktop, which can see the vault).
 import { api, inTauri, deviceId, vaultRead, vaultWrite, obsidianVaults, type InboxItem } from './api';
 import { store, loadInbox, onStore } from './store';
+import { lang } from './i18n';
 import { planSync, finishSync, snapshotOf, attachIds, NEW_NOTE, type Snapshot, type Op } from './obsidian-merge';
 
 export const obsPrefs = {
@@ -42,7 +43,7 @@ export async function syncObsidian(): Promise<void> {
       let items = server;
       let created: Record<string, string> = {};
       if (plan.ops.length) {
-        const r = await api<{ created: Record<string, string>; items: InboxItem[] }>('POST', '/api/inbox/batch', { ops: plan.ops as Op[] });
+        const r = await api<{ created: Record<string, string>; items: InboxItem[] }>('POST', '/api/inbox/batch', { ops: plan.ops as Op[], lang });
         items = r.items;
         created = r.created;
         changedServer = true;

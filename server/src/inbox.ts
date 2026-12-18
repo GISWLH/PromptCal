@@ -15,13 +15,32 @@ CREATE TABLE IF NOT EXISTS inbox (
   done_at TEXT
 );
 `);
+// 0.5: per-item metadata (link summaries). Added in place so older databases keep working.
+if (!(db.prepare('PRAGMA table_info(inbox)').all() as any[]).some((c) => c.name === 'meta')) db.exec('ALTER TABLE inbox ADD COLUMN meta TEXT');
 
-export interface InboxRow { id: string; text: string; done: number; sort: number; created_at: string; updated_at: string; done_at: string | null }
+export interface InboxRow { id: string; text: string; done: number; sort: number; created_at: string; updated_at: string; done_at: string | null; meta: string | null }
+
+/** Link-summary state of an item: what the reader found and the key points the AI pulled out. */
+export interface InboxMeta {
+  digest?: 'pending' | 'done' | 'failed';
+  lang?: string;
+  url?: string;
+  skill?: string;
+  points?: string[];
+  error?: string;
+  hint?: string;
+  at?: string;
+}
+
+export const inboxMeta = (r: InboxRow): InboxMeta => { try { return r.meta ? JSON.parse(r.meta) : {}; } catch { return {}; } };
 
 /** Short ids keep the Obsidian markers (%%pc:id%%) unobtrusive. */
 const shortId = () => crypto.randomBytes(5).toString('hex');
 
-export const inboxJson = (r: InboxRow) => ({ id: r.id, text: r.text, done: !!r.done, sort: r.sort, createdAt: r.created_at, updatedAt: r.updated_at, doneAt: r.done_at });
+export const inboxJson = (r: InboxRow) => ({
+  id: r.id, text: r.text, done: !!r.done, sort: r.sort, createdAt: r.created_at, updatedAt: r.updated_at, doneAt: r.done_at,
+  ...(r.meta ? { meta: inboxMeta(r) } : {}),
+});
 
 const clean = (s: unknown) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim().slice(0, 2000);
 
@@ -66,6 +85,18 @@ function patch(id: string, p: { text?: string; done?: boolean; sort?: number }, 
 }
 
 export const updateInbox = (id: string, p: { text?: string; done?: boolean; sort?: number }) => patch(id, p);
+
+/** Replaces an item's metadata (null clears it) and optionally its text; leaves updated_at alone for metadata-only changes. */
+export function setInboxMeta(id: string, meta: InboxMeta | null, text?: string): InboxRow {
+  const cur = getInbox(id);
+  if (text !== undefined && clean(text) && clean(text) !== cur.text) {
+    db.prepare('UPDATE inbox SET text = ?, meta = ?, updated_at = ? WHERE id = ?').run(clean(text), meta ? JSON.stringify(meta) : null, nowIso(), id);
+  } else {
+    db.prepare('UPDATE inbox SET meta = ? WHERE id = ?').run(meta ? JSON.stringify(meta) : null, id);
+  }
+  changed();
+  return getInbox(id);
+}
 
 export function deleteInbox(id: string) {
   getInbox(id);

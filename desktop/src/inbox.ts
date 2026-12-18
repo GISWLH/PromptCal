@@ -1,10 +1,11 @@
 // Inbox pane: quick capture for uncommitted thoughts, articles and things to process later.
 import { Draggable } from '@fullcalendar/interaction';
 import { api, openUrl, type InboxItem } from './api';
-import { t } from './i18n';
-import { store, mutate, onStore } from './store';
+import { t, lang } from './i18n';
+import { store, mutate, onStore, loadInbox } from './store';
 import { burstFrom } from './fx';
 import { h, icon, lineArt } from './ui';
+import { showInboxCard, hideCard } from './hovercard';
 
 const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+)/g;
 
@@ -24,15 +25,45 @@ function richText(s: string): Node[] {
   return out;
 }
 
+const HAS_LINK = /https?:\/\/\S/;
+/** Last digest state seen per item, so a freshly summarized line can flash once. */
+const lastDigest = new Map<string, string | undefined>();
+const summarize = (x: InboxItem) => mutate(() => api('POST', `/api/inbox/${x.id}/digest`, { lang }), 'inbox');
+
+/** "[title](url) — gist": the gist after a link is shown as a quieter second line. */
+function splitGist(s: string): [string, string] {
+  const link = /\[[^\]]*\]\(https?:\/\/[^)\s]+\)/.exec(s);
+  const i = link ? s.indexOf(' — ', link.index + link[0].length) : -1;
+  return i >= 0 ? [s.slice(0, i), s.slice(i + 3).trim()] : [s, ''];
+}
+
 function item(x: InboxItem) {
-  const text = h('div', { class: 'inbox-text' }, ...richText(x.text));
-  const row = h('li', { class: `inbox-item ${x.done ? 'done' : ''}`, dataset: { kind: 'inbox', id: x.id, title: x.text } },
+  const d = x.meta?.digest;
+  const [head, gist] = splitGist(x.text);
+  const text = h('div', { class: 'inbox-text' }, ...richText(head),
+    gist ? h('span', { class: 'inbox-gist' }, gist) : null,
+    d === 'pending' ? h('span', { class: 'inbox-reading' }, h('span', { class: 'spin' }), t.reading) : null,
+    d === 'failed' ? h('button', {
+      class: 'inbox-warn', title: `${t.readFailed}: ${x.meta?.error || ''}${x.meta?.hint ? `\n${x.meta.hint}` : ''}\n${t.retry} ↻`,
+      onclick: (e: Event) => { e.stopPropagation(); void summarize(x); },
+    }, icon('alert', 12)) : null);
+  const canSummarize = !x.done && d !== 'pending' && HAS_LINK.test(x.text);
+  const row = h('li', { class: `inbox-item ${x.done ? 'done' : ''} ${d === 'pending' ? 'reading' : ''}`, dataset: { kind: 'inbox', id: x.id, title: x.text } },
     h('button', { class: 'tick', onclick: (e: Event) => { if (!x.done) burstFrom(e.currentTarget as Element, 10); void mutate(() => api('PATCH', `/api/inbox/${x.id}`, { done: !x.done }), 'inbox'); } }, x.done ? icon('check', 12) : null),
     text,
     h('div', { class: 'inbox-acts' },
+      canSummarize ? h('button', { class: 'icon-btn tiny', title: t.summarize, onclick: () => void summarize(x) }, icon('sparkle', 12)) : null,
       x.done ? null : h('button', { class: 'icon-btn tiny', onclick: () => mutate(() => api('POST', `/api/inbox/${x.id}/promote`, {}), 'all') }, icon('toTodo', 12)),
       h('button', { class: 'icon-btn tiny', onclick: () => mutate(() => api('DELETE', `/api/inbox/${x.id}`), 'inbox') }, icon('x', 12))),
   );
+  if (lastDigest.get(x.id) === 'pending' && d === 'done') row.classList.add('flash');
+  lastDigest.set(x.id, d);
+  // Summarized links show their key points on hover.
+  if (d === 'done' && x.meta?.points?.length) {
+    row.addEventListener('mouseenter', () => showInboxCard(row, x));
+    row.addEventListener('mouseleave', hideCard);
+    row.addEventListener('mousedown', hideCard);
+  }
   // Double-click to edit in place.
   text.addEventListener('dblclick', () => {
     const ed = h('textarea', { class: 'inbox-edit', rows: 1 }, x.text) as HTMLTextAreaElement;
@@ -64,14 +95,21 @@ export function buildInbox(): HTMLElement {
     const text = input.value.trim();
     if (!text) return;
     input.value = '';
-    await mutate(() => api('POST', '/api/inbox', { text }), 'inbox');
+    await mutate(() => api('POST', '/api/inbox', { text, lang }), 'inbox');
   });
   // Pasting a link captures it immediately.
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(90, input.scrollHeight) + 'px'; });
 
   const list = h('ul', { class: 'inbox-list' });
   const count = h('span', { class: 'count' });
+  // While the server is reading links, check back every few seconds instead of waiting for the 20 s poll.
+  let watch: ReturnType<typeof setTimeout> | undefined;
+  const watchPending = () => {
+    clearTimeout(watch);
+    if (store.inbox.some((x) => x.meta?.digest === 'pending')) watch = setTimeout(() => void loadInbox().catch(() => {}), 2500);
+  };
   const render = () => {
+    watchPending();
     const open = store.inbox.filter((x) => !x.done);
     const done = store.inbox.filter((x) => x.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')).slice(0, 30);
     count.textContent = open.length ? String(open.length) : '';

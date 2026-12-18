@@ -30,7 +30,19 @@ export interface Todo {
   id: string; title: string; notes: string; due: string | null; dueAllDay: boolean; done: boolean;
   priority: number; sort: number; completedAt: string | null; updatedAt: string;
 }
-export interface InboxItem { id: string; text: string; done: boolean; sort: number; createdAt: string; updatedAt: string; doneAt: string | null }
+/** Link-summary state of an Inbox item (server 0.5+). */
+export interface InboxMeta {
+  digest?: 'pending' | 'done' | 'failed';
+  url?: string; skill?: string; points?: string[]; error?: string; hint?: string; lang?: string; at?: string;
+}
+export interface InboxItem { id: string; text: string; done: boolean; sort: number; createdAt: string; updatedAt: string; doneAt: string | null; meta?: InboxMeta }
+type L10n = { en: string; zh: string };
+export interface SkillInfo {
+  id: string; name: L10n; desc: L10n; login: 'none' | 'optional' | 'required'; cookieHelp: L10n | null;
+  enabled: boolean; hasCookie: boolean; cookieHint: string;
+}
+export interface SkillsState { autoSummarize: boolean; skills: SkillInfo[] }
+export interface ReadPreview { skill: string; title: string; author: string | null; site: string | null; published: string | null; chars: number; excerpt: string }
 export interface Settings {
   timezone: string;
   llm: { baseUrl: string; model: string; hasKey: boolean; keyHint: string };

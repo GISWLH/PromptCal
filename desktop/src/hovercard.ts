@@ -1,6 +1,6 @@
 // A small paper card that flips in when the pointer rests on an event or a to-do.
 import type { EventApi } from '@fullcalendar/core';
-import type { CalEvent, Todo } from './api';
+import type { CalEvent, InboxItem, Todo } from './api';
 import { t, lang } from './i18n';
 import { calById } from './store';
 import { h, icon } from './ui';
@@ -46,11 +46,36 @@ function build(fe: EventApi): HTMLElement | null {
     ev.description ? h('div', { class: 'hc-notes' }, ev.description) : null);
 }
 
-export function showCard(el: HTMLElement, fe: EventApi) {
+const SKILL_NAMES: Record<string, [string, string]> = {
+  wechat: ['WeChat', '微信公众号'], zhihu: ['Zhihu', '知乎'], xhs: ['Xiaohongshu', '小红书'], x: ['X', 'X'], web: ['Web', '网页'],
+};
+
+/** An Inbox link the AI has read: its title, one-line gist and key points. */
+function buildInbox(x: InboxItem): HTMLElement | null {
+  const m = x.meta;
+  if (m?.digest !== 'done' || !m.points?.length) return null;
+  const link = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/.exec(x.text);
+  const dash = x.text.indexOf(' — ', link ? link.index + link[0].length : 0);
+  const gist = dash >= 0 ? x.text.slice(dash + 3).trim() : '';
+  let host = '';
+  try { host = new URL(m.url || link?.[2] || '').hostname.replace(/^www\./, ''); } catch { /* no url */ }
+  const skill = SKILL_NAMES[m.skill || '']?.[lang === 'zh' ? 1 : 0];
+  return h('div', { class: 'hovercard inbox-card' },
+    h('div', { class: 'hc-title' }, link?.[1] || x.text),
+    gist ? h('div', { class: 'hc-gist' }, gist) : null,
+    h('div', { class: 'hc-label' }, t.keyPoints),
+    h('ul', { class: 'hc-points' }, ...m.points.map((p) => h('li', {}, p))),
+    h('div', { class: 'hc-row muted' }, icon('book', 12), [skill, host].filter(Boolean).join(' · ')));
+}
+
+export function showCard(el: HTMLElement, fe: EventApi) { present(el, () => build(fe)); }
+export function showInboxCard(el: HTMLElement, x: InboxItem) { present(el, () => buildInbox(x)); }
+
+function present(el: HTMLElement, make: () => HTMLElement | null) {
   hideCard();
   timer = setTimeout(() => {
-    if (!el.isConnected || document.querySelector('.modal-back, .palette-back, .fc-event-dragging')) return;
-    const c = build(fe);
+    if (!el.isConnected || document.querySelector('.modal-back, .palette-back, .fc-event-dragging, .fc-event-mirror')) return;
+    const c = make();
     if (!c) return;
     document.body.appendChild(c);
     const r = el.getBoundingClientRect();

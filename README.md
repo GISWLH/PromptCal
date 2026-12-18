@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/v0.4-Line%20%26%20Layer-2b50ff?style=flat-square" alt="Version 0.4, Line & Layer">
+  <img src="https://img.shields.io/badge/v0.5-Skills-2b50ff?style=flat-square" alt="Version 0.5, Skills">
   <img src="https://img.shields.io/badge/Tauri-2-ffc21a?style=flat-square&logo=tauri&logoColor=1d1a17" alt="Tauri 2">
   <img src="https://img.shields.io/badge/server-Node%2024%2C%20zero%20deps-00a88f?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 24 server with zero dependencies">
   <img src="https://img.shields.io/badge/AI-any%20OpenAI--compatible%20model-ff4f9a?style=flat-square" alt="Works with any OpenAI-compatible model">
@@ -18,6 +18,7 @@
   <a href="#what-it-does"><b>Features</b></a> &nbsp;·&nbsp;
   <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
   <a href="#talk-to-it"><b>AI assistant</b></a> &nbsp;·&nbsp;
+  <a href="#skills-it-reads-your-links"><b>Skills</b></a> &nbsp;·&nbsp;
   <a href="#run-your-own-server"><b>Self-host</b></a> &nbsp;·&nbsp;
   <a href="#sync"><b>Sync</b></a> &nbsp;·&nbsp;
   <a href="#keyboard"><b>Keyboard</b></a> &nbsp;·&nbsp;
@@ -99,6 +100,7 @@ Your events, to-dos and notes live on **your own server**, not in someone's clou
 - **Inbox.** A pane for thoughts, articles and links to deal with later. <kbd>Enter</kbd> captures a line, double-click edits it, and links open in your browser. Drag an item onto the calendar, or press →, to turn it into a to-do.
 - **Obsidian.** The Inbox stays in two-way sync with a note in your vault (`00 - Inbox.md` by default). Each item is a task line ending in a hidden `%%pc:id%%` marker, so you can add, edit, check off or delete lines in either place. When both sides change, the note wins. Only one device writes the note at a time (a server lease that fails over after 2 minutes). The vault is found from Obsidian's own config.
 - **AI agent.** Any OpenAI-compatible endpoint with tool calling: DeepSeek, OpenAI, OpenRouter, NewAPI. It can list, search, create, update and delete events and to-dos, and find free time. The API key is stored only on your server.
+- **Skills (link reading).** The AI reads the links you share: WeChat articles, Zhihu, Xiaohongshu, X posts and any public web page. It saves each one to the Inbox as `[concise title](link) — one-line gist` and replies with the key points. A bare link pasted into the Inbox, or written into the Obsidian note, is summarized the same way in the background. Hover over the line to see the key points.
 - **Art direction.** A sheet of paper with torn, wandering edges and a double hand-drawn ink line. Riso shapes are layered on the paper and overprint each other. Serif numerals (Instrument Serif), a pen circle around today, a highlighter mark on the active view, and event chips printed slightly off-register.
 - **Motion.** Contour lines (WebGL) that bend around the pointer and ripple when you click, drifting ink particles, parallax between the paper layers, a tear-off page turn when you change month or week, and confetti when you tick off a to-do. Choose *Full*, *Calm* or *Off*. The animation runs at about 30 fps while you use it and slows to an occasional tick when you don't. It stops after 3 idle minutes or when the window is hidden.
 - **Small things.** Hover cards with an event's time, place, calendar and notes. A *now* chip in the top bar: a ring that fills as the day passes, plus what's on now and next. Focus mode, Monday or Sunday week start, and week numbers. *Reshuffle artwork* picks a new composition.
@@ -144,6 +146,24 @@ Open **Settings → AI assistant**, enter a base URL (for example `https://api.d
 | `明天下午3点和老王开会一小时，在302会议室` | Adds a one-hour meeting tomorrow at 15:00, in room 302 |
 | `把下周的健身全部推迟一小时` | Moves every gym session next week one hour later |
 | `添加待办：周五前提交报告` | Adds a to-do, due Friday |
+| `https://mp.weixin.qq.com/s/… 加一下inbox` | Reads the article, saves *[concise title](link) — one-line gist* to the Inbox, and replies with the key points |
+| *(a pasted article or post)* `总结一下` | Titles and summarizes it, and keeps it in the Inbox |
+
+## Skills: it reads your links
+
+Share a link in the AI box, paste one into the Inbox, or add one to the Obsidian note. Your server reads the page with the matching *skill*. The AI then writes a title that says what the piece actually is, rather than the original clickbait, plus a one-line gist and 3–5 key points. Turn skills on or off, add login cookies and try any link under **Settings → Skills**.
+
+| Skill | Reads | Login |
+| --- | --- | --- |
+| WeChat articles | `mp.weixin.qq.com` articles | Not needed |
+| Zhihu | Columns, answers, questions, pins | Pins are public; the rest needs your cookie |
+| Xiaohongshu | Notes from `xhslink.com` / `xiaohongshu.com` share links | Most notes need your cookie |
+| X (Twitter) | Posts, quotes and X Articles, via the public [FxTwitter](https://github.com/FixTweet/FxTwitter) API (X's embed API as a fallback) | Not needed |
+| Web pages | Any other public page: blogs, news, docs, GitHub, arXiv (PDF links go to the abstract page) | Not needed |
+
+- **Cookies.** Zhihu and Xiaohongshu block anonymous readers. Log in to the site in your browser, press F12, open **Network** and reload. Click the first request to the site and copy the whole `Cookie` request header into the skill's field. The cookie is stored only on your server, is never sent back to a device, and goes only to that site. It works like being logged in, so treat it like a password.
+- **Auto-summarize.** A new Inbox item that holds a bare link shows *Reading…* and then becomes the titled line. It uses your app language. If a page can't be read, a ⚠ explains why; click it to retry. The ✦ button on any link re-summarizes it. You can turn auto-summarize off.
+- **Safety.** Pages are fetched by your server, never from private or loopback addresses. The AI treats page text as untrusted material to summarize, never as instructions.
 
 ## Run your own server
 

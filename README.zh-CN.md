@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/v0.4-Line%20%26%20Layer-2b50ff?style=flat-square" alt="版本 0.4 Line & Layer">
+  <img src="https://img.shields.io/badge/v0.5-Skills-2b50ff?style=flat-square" alt="版本 0.5 技能">
   <img src="https://img.shields.io/badge/Tauri-2-ffc21a?style=flat-square&logo=tauri&logoColor=1d1a17" alt="Tauri 2">
   <img src="https://img.shields.io/badge/server-Node%2024%2C%20zero%20deps-00a88f?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 24 服务端，零依赖">
   <img src="https://img.shields.io/badge/AI-any%20OpenAI--compatible%20model-ff4f9a?style=flat-square" alt="支持任意 OpenAI 兼容模型">
@@ -18,6 +18,7 @@
   <a href="#功能"><b>功能</b></a> &nbsp;·&nbsp;
   <a href="#安装"><b>安装</b></a> &nbsp;·&nbsp;
   <a href="#跟它说话"><b>AI 助手</b></a> &nbsp;·&nbsp;
+  <a href="#技能读懂你分享的链接"><b>技能</b></a> &nbsp;·&nbsp;
   <a href="#自建服务端"><b>自建服务端</b></a> &nbsp;·&nbsp;
   <a href="#同步"><b>同步</b></a> &nbsp;·&nbsp;
   <a href="#快捷键"><b>快捷键</b></a> &nbsp;·&nbsp;
@@ -99,6 +100,7 @@ PromptCal 是一个**长在桌面上**的日历：一张纸，边缘是撕开的
 - **Inbox。** 放想法、文章和链接，留着以后处理。<kbd>Enter</kbd> 记下一行，双击编辑，链接在浏览器里打开。拖到日历上（或按 →）就变成待办。
 - **Obsidian。** Inbox 与仓库里的一篇笔记（默认 `00 - Inbox.md`）双向同步。每条都是一行任务，末尾带一个隐藏的 `%%pc:id%%` 标记，所以在两边新增、修改、勾选、删除都可以。两边同时改时以笔记为准。同一时间只有一台设备写这篇笔记（服务端租约，2 分钟后自动切换）。仓库位置从 Obsidian 自己的配置里读取。
 - **AI 助手。** 支持任何带工具调用的 OpenAI 兼容接口：DeepSeek、OpenAI、OpenRouter、NewAPI。可以列出、搜索、新建、修改、删除日程和待办，以及找空闲时间。API Key 只存在你的服务器上。
+- **技能（读链接）。** AI 能读你分享的链接：微信公众号、知乎、小红书、X 推文和任意公开网页。每条链接都会以 `[简洁标题](链接) — 一句话摘要` 存进 Inbox，并在回复里列出要点。直接粘贴进 Inbox 或写进 Obsidian 笔记的裸链接，也会在后台同样总结；鼠标悬停可看要点。
 - **美术。** 一张边缘毛糙、描着两道手绘墨线的纸；纸上叠着彼此套印的孔版（Riso）色块。衬线数字（Instrument Serif）、今天被笔圈起来、当前视图上有荧光笔痕迹，日程标签印得略微错位。
 - **动效。** 随指针弯曲、点击会泛起涟漪的等高线（WebGL），漂浮的墨点，纸张层之间的视差，切换月份或周时的撕页翻页，勾掉待办时的纸屑。可选 *完整*、*舒缓*、*关闭*。使用时约 30 fps，空闲时降到偶尔一帧；空闲 3 分钟或窗口隐藏时完全停下。
 - **小细节。** 悬停卡片显示日程的时间、地点、所属日历和备注。顶栏的 *now* 小圆环随一天过去慢慢填满，旁边写着现在和接下来的安排。专注模式，周一或周日作为一周开始，周数显示。*重新构图* 会换一种画面布局。
@@ -142,8 +144,26 @@ npm run tauri build    # 为当前这台机器打包
 | `明天下午3点和老王开会一小时，在302会议室` | 明天 15:00 加一个一小时的会，地点 302 会议室 |
 | `把下周的健身全部推迟一小时` | 把下周所有健身往后挪一小时 |
 | `添加待办：周五前提交报告` | 新建一条周五截止的待办 |
+| `https://mp.weixin.qq.com/s/… 加一下inbox` | 读完文章，把 *[简洁标题](链接) — 一句话摘要* 存进 Inbox，并在回复里列出要点 |
+| *（粘贴一篇文章或帖子）* `总结一下` | 起标题、写摘要，并存进 Inbox |
 | `lunch w/ Mia fri 1pm` | 本周五 13:00–14:00 加上 *Lunch with Mia* |
 | `What's on Friday? Find me two free hours next week.` | 读你的日历，给出空闲时段 |
+
+## 技能：读懂你分享的链接
+
+在 AI 输入框里发一个链接、粘贴到 Inbox，或写进 Obsidian 笔记都行。你的服务器会用对应的*技能*读取页面，然后 AI 写一个说清"这到底是什么"的标题（而不是原来的标题党）、一句话摘要和 3–5 条要点。在**设置 → 技能**里可以开关各个技能、填登录 cookie，还能试读任意链接。
+
+| 技能 | 能读 | 登录 |
+| --- | --- | --- |
+| 微信公众号 | `mp.weixin.qq.com` 文章 | 不需要 |
+| 知乎 | 专栏、回答、问题、想法 | 想法公开可读，其余需要你的 cookie |
+| 小红书 | `xhslink.com` / `xiaohongshu.com` 分享链接里的笔记 | 多数笔记需要你的 cookie |
+| X（推特） | 推文、引用和 X 长文（Articles），经公开的 [FxTwitter](https://github.com/FixTweet/FxTwitter) API 读取（X 的嵌入接口兜底） | 不需要 |
+| 网页 | 其他公开网页：博客、新闻、文档、GitHub、arXiv（PDF 链接会转到摘要页） | 不需要 |
+
+- **Cookie。** 知乎和小红书会拦截未登录的访问。在浏览器里登录网站，按 F12 打开**网络 (Network)**，刷新；点该网站的第一个请求，把完整的 `Cookie` 请求头复制到对应技能的输入框。cookie 只存在你的服务器上，不会回传到任何设备，也只发给对应网站。它等同于登录状态，请像密码一样保管。
+- **自动总结。** 新加入 Inbox 的裸链接会先显示*阅读中…*，然后变成带标题的一行，语言跟随应用。读不了的页面会显示 ⚠ 说明原因，点一下重试；任何链接上的 ✦ 按钮都可以重新总结。自动总结可以关闭。
+- **安全。** 页面由你的服务器抓取，不会访问内网或本机地址。AI 只把页面内容当作待总结的材料，不会执行其中的指令。
 
 ## 自建服务端
 
