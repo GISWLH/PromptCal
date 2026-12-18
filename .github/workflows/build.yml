@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14            # Apple Silicon runner
+          - os: macos-latest        # Apple Silicon (arm64); pinned images such as macos-14 get retired
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin --bundles app,dmg
             bundle: desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
