@@ -1,6 +1,9 @@
 package app.promptcal.android
 
+import app.promptcal.android.data.AgentAction
+import app.promptcal.android.data.AgentJobStatus
 import app.promptcal.android.data.CalEvent
+import app.promptcal.android.data.ChatMessage
 import app.promptcal.android.data.ConnConfig
 import app.promptcal.android.data.DateHelpers
 import app.promptcal.android.data.InboxItem
@@ -93,5 +96,55 @@ class ModelsAndTlsTest {
     @Test(expected = IllegalArgumentException::class)
     fun invalidCaPemIsRejected() {
         PinnedTls.parseCertificates("not a pem")
+    }
+
+    @Test
+    fun parseAgentJobWithStateAndStructuredActions() {
+        val json = JSONObject(
+            """
+            {
+              "status": "done",
+              "steps": [
+                {"tool": "think", "detail": "", "state": "ok"},
+                {"tool": "create_event", "detail": "Talk", "state": "run"},
+                {"tool": "delete_event", "detail": "Old", "state": "fail"}
+              ],
+              "reply": "Done",
+              "actions": [
+                {"tool": "create_event", "summary": "Created “Talk”", "ok": true},
+                "Legacy summary"
+              ]
+            }
+            """.trimIndent(),
+        )
+        val st = AgentJobStatus.fromJson(json)
+        assertEquals("done", st.status)
+        assertTrue(st.steps[0].done)
+        assertFalse(st.steps[1].done)
+        assertTrue(st.steps[2].failed)
+        assertEquals(2, st.actions.size)
+        assertEquals("Created “Talk”", st.actions[0].summary)
+        assertTrue(st.actions[0].ok)
+        assertEquals("Legacy summary", st.actions[1].summary)
+    }
+
+    @Test
+    fun parseInboxImageLineAndChatThumbsRoundTrip() {
+        val img = TextParsers.parseInboxLine("🖼 学术讲座海报 — 周五下午三点地理科学报告")
+        assertEquals("🖼 学术讲座海报", img.title)
+        assertEquals("周五下午三点地理科学报告", img.gist)
+        assertNull(img.url)
+        assertFalse(img.hasUrl)
+
+        val msg = ChatMessage(
+            role = "user",
+            content = "Add this",
+            actions = listOf(AgentAction("Added", true)),
+            thumbs = listOf("data:image/jpeg;base64,AAAA"),
+        )
+        val decoded = ChatMessage.fromJson(msg.toJson())
+        assertEquals("Add this", decoded.content)
+        assertEquals(listOf("data:image/jpeg;base64,AAAA"), decoded.thumbs)
+        assertEquals("Added", decoded.actions[0].summary)
     }
 }

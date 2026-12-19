@@ -695,6 +695,25 @@ kbd { display: inline-block; min-width: 20px; text-align: center; font: 650 10.5
 .bit.k2 { width: 11px; height: 3px; border-radius: 3px; }
 .bit.k3 { width: 9px; height: 9px; background: transparent; border: 1.6px solid var(--c); border-radius: 50%; }
 
+/* ---------- 0.7 image attachments & drop zone ---------- */
+.chat-imgs { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 6px 4px; }
+.chat-imgs[hidden], .inbox-img-bar[hidden], .drop-overlay[hidden] { display: none; }
+.chat-thumb { position: relative; width: 58px; height: 58px; border-radius: 9px 11px 8px 12px; border: 1.2px solid var(--ink-line); background: var(--panel-solid); box-shadow: 2px 2px 0 color-mix(in srgb, var(--c3) 65%, transparent); overflow: visible; }
+.chat-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; cursor: zoom-in; display: block; }
+.thumb-del { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1.2px solid var(--ink-line); background: var(--paper); color: var(--ink); display: grid; place-items: center; }
+.thumb-del:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+.msg-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 5px; }
+.msg-img { width: 76px; height: 76px; object-fit: cover; border-radius: 9px; border: 1.2px solid var(--ink-line); box-shadow: 2px 2px 0 color-mix(in srgb, var(--c1) 28%, transparent); cursor: zoom-in; }
+.img-btn { align-self: center; }
+.img-preview-wrap { display: flex; justify-content: center; align-items: center; padding: 6px 0; }
+.img-preview { max-width: 100%; max-height: 62vh; border-radius: 10px; border: 1.3px solid var(--ink-line); box-shadow: 4px 4px 0 color-mix(in srgb, var(--c3) 65%, transparent); }
+.inbox-img-bar { display: flex; flex-direction: column; gap: 6px; padding: 7px 8px; border: 1.2px dashed var(--ink-line); border-radius: 10px; background: color-mix(in srgb, var(--c3) 12%, transparent); }
+.inbox-thumbs { display: flex; flex-wrap: wrap; gap: 5px; }
+.inbox-thumb { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; border: 1.2px solid var(--ink-line); }
+.inbox-img-acts { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.shell.drop-active { outline: 2px dashed var(--accent); outline-offset: -20px; }
+.drop-overlay { position: fixed; inset: 28px; z-index: 80; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; border-radius: 24px; background: color-mix(in srgb, var(--paper) 82%, transparent); border: 2px dashed var(--accent); color: var(--ink); font-family: var(--display); font-size: 26px; font-style: italic; backdrop-filter: blur(3px); }
+
 /* ---------- misc ---------- */
 .resize-grip { position: absolute; right: 14px; bottom: 14px; width: 18px; height: 18px; cursor: se-resize; z-index: 5; opacity: 0; transition: opacity .3s;
   background: linear-gradient(135deg, transparent 55%, var(--line-strong) 55% 62%, transparent 62% 72%, var(--line-strong) 72% 79%, transparent 79%); }

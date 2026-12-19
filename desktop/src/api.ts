@@ -33,6 +33,7 @@ export interface Todo {
 /** Link-summary state of an Inbox item (server 0.5+). */
 export interface InboxMeta {
   digest?: 'pending' | 'done' | 'failed';
+  kind?: 'link' | 'image';
   url?: string; skill?: string; points?: string[]; error?: string; hint?: string; lang?: string; at?: string;
 }
 export interface InboxItem { id: string; text: string; done: boolean; sort: number; createdAt: string; updatedAt: string; doneAt: string | null; meta?: InboxMeta }
@@ -108,6 +109,8 @@ export const setSkipTaskbar = (skip: boolean) => (inTauri ? invoke('set_skip_tas
 export const quitApp = () => (inTauri ? invoke('quit') : Promise.resolve());
 /** Opens http(s) links in the system browser (the webview must never navigate away). */
 export const openUrl = (url: string) => (inTauri ? invoke('open_url', { url }) : Promise.resolve(void window.open(url, '_blank')));
+export const readClipboardImages = (): Promise<string[]> =>
+  (inTauri ? invoke<string[]>('read_clipboard_images') : Promise.resolve([]));
 export const platform = (): Promise<string> => (inTauri ? invoke('platform') : Promise.resolve('web'));
 /** Obsidian vault access, limited by the Rust side to .md files inside a folder that contains .obsidian/. */
 export const obsidianVaults = (): Promise<string[]> => (inTauri ? invoke('obsidian_vaults') : Promise.resolve([]));

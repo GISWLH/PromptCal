@@ -155,6 +155,7 @@ data class TodoItem(
 
 data class InboxMeta(
     val digest: String? = null,
+    val kind: String? = null,
     val url: String? = null,
     val skill: String? = null,
     val points: List<String> = emptyList(),
@@ -169,6 +170,7 @@ data class InboxMeta(
             val pts = if (ptsArr != null) (0 until ptsArr.length()).mapNotNull { ptsArr.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
             return InboxMeta(
                 digest = o.optNullableString("digest"),
+                kind = o.optNullableString("kind"),
                 url = o.optNullableString("url"),
                 skill = o.optNullableString("skill"),
                 points = pts,
@@ -316,14 +318,34 @@ data class SettingsInfo(
 data class AgentStep(
     val tool: String,
     val detail: String? = null,
-    val done: Boolean = false,
-)
+    val state: String = "run",
+) {
+    val done: Boolean get() = state == "ok"
+    val failed: Boolean get() = state == "fail"
+}
+
+data class AgentAction(
+    val summary: String,
+    val ok: Boolean = true,
+) {
+    fun toJson(): JSONObject = JSONObject().put("summary", summary).put("ok", ok)
+
+    companion object {
+        fun parseAny(raw: Any?): AgentAction? = when (raw) {
+            is JSONObject -> raw.optString("summary").takeIf { it.isNotBlank() }?.let {
+                AgentAction(summary = it, ok = raw.optBoolean("ok", true))
+            }
+            is String -> raw.takeIf { it.isNotBlank() }?.let { AgentAction(summary = it, ok = true) }
+            else -> null
+        }
+    }
+}
 
 data class AgentJobStatus(
     val status: String,
     val steps: List<AgentStep> = emptyList(),
     val reply: String? = null,
-    val actions: List<String> = emptyList(),
+    val actions: List<AgentAction> = emptyList(),
     val error: String? = null,
 ) {
     companion object {
@@ -331,14 +353,15 @@ data class AgentJobStatus(
             val stepsArr = o.optJSONArray("steps") ?: JSONArray()
             val steps = (0 until stepsArr.length()).map {
                 val s = stepsArr.getJSONObject(it)
+                val state = s.optNullableString("state") ?: if (s.optBoolean("done", false)) "ok" else "run"
                 AgentStep(
                     tool = s.optString("tool", "think"),
                     detail = s.optNullableString("detail"),
-                    done = s.optBoolean("done", false),
+                    state = state,
                 )
             }
             val actArr = o.optJSONArray("actions") ?: JSONArray()
-            val actions = (0 until actArr.length()).mapNotNull { actArr.optString(it).takeIf { s -> s.isNotBlank() } }
+            val actions = (0 until actArr.length()).mapNotNull { AgentAction.parseAny(actArr.opt(it)) }
             return AgentJobStatus(
                 status = o.optString("status", "running"),
                 steps = steps,
@@ -353,22 +376,32 @@ data class AgentJobStatus(
 data class ChatMessage(
     val role: String,
     val content: String,
-    val actions: List<String> = emptyList(),
+    val actions: List<AgentAction> = emptyList(),
+    val images: List<String> = emptyList(),
+    val thumbs: List<String> = emptyList(),
 ) {
-    fun toJson(): JSONObject = JSONObject().apply {
+    fun toJson(includeThumbs: Boolean = true): JSONObject = JSONObject().apply {
         put("role", role)
         put("content", content)
-        if (actions.isNotEmpty()) put("actions", JSONArray(actions))
+        if (actions.isNotEmpty()) {
+            val arr = JSONArray()
+            actions.forEach { arr.put(it.toJson()) }
+            put("actions", arr)
+        }
+        if (includeThumbs && thumbs.isNotEmpty()) put("thumbs", JSONArray(thumbs))
     }
 
     companion object {
         fun fromJson(o: JSONObject): ChatMessage {
             val a = o.optJSONArray("actions")
-            val acts = if (a != null) (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
+            val acts = if (a != null) (0 until a.length()).mapNotNull { AgentAction.parseAny(a.opt(it)) } else emptyList()
+            val th = o.optJSONArray("thumbs")
+            val thumbs = if (th != null) (0 until th.length()).mapNotNull { th.optString(it).takeIf { s -> s.isNotBlank() } } else emptyList()
             return ChatMessage(
                 role = o.optString("role", "user"),
                 content = o.optString("content", ""),
                 actions = acts,
+                thumbs = thumbs,
             )
         }
     }

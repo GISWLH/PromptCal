@@ -9,11 +9,11 @@ import {
 } from './events.ts';
 import { buildAuthUrl, disconnect, exchangeCode, getCreds } from './google.ts';
 import { pokeSync, refreshCalendarList, runSync, scheduleSync, startSyncLoop, syncState } from './sync.ts';
-import { agentChat, callLlm, getLlm, type Step } from './agent.ts';
+import { agentChat, callLlm, cleanImages, getLlm, type Step } from './agent.ts';
 import { randomUUID } from 'node:crypto';
 import { buildIcs } from './ics.ts';
 import { batchInbox, createInbox, deleteInbox, getInbox, inboxJson, listInbox, promoteInbox, takeLease, updateInbox } from './inbox.ts';
-import { maybeDigest, queueDigest, resumeDigests } from './digest.ts';
+import { maybeDigest, queueDigest, queueImageDigest, resumeDigests } from './digest.ts';
 import { readUrl, SkillError, skillsStatus, updateSkills } from './skills/index.ts';
 import { HttpError, isValidTz, safeEqual } from './util.ts';
 
@@ -36,7 +36,7 @@ route('GET', '/api/settings', () => {
   const g = getSetting<any>('google_status', {});
   return {
     timezone: userTz(),
-    llm: { baseUrl: llm.baseUrl, model: llm.model, hasKey: !!llm.apiKey, keyHint: llm.apiKey ? `…${llm.apiKey.slice(-4)}` : '' },
+    llm: { baseUrl: llm.baseUrl, model: llm.model, visionModel: llm.visionModel || '', hasKey: !!llm.apiKey, keyHint: llm.apiKey ? `…${llm.apiKey.slice(-4)}` : '' },
     google: {
       configured: !!getCreds()?.clientId, clientId: getCreds()?.clientId || '', connected: googleConnected(),
       email: getSetting<any>('google_tokens', null)?.email || null, lastSync: g.lastSync || null, lastError: g.lastError || null,
@@ -55,6 +55,7 @@ route('PUT', '/api/settings', ({ body }) => {
     const next = { ...cur };
     if (typeof body.llm.baseUrl === 'string') next.baseUrl = body.llm.baseUrl.trim();
     if (typeof body.llm.model === 'string') next.model = body.llm.model.trim();
+    if (typeof body.llm.visionModel === 'string') next.visionModel = body.llm.visionModel.trim();
     if (typeof body.llm.apiKey === 'string' && body.llm.apiKey.trim()) next.apiKey = body.llm.apiKey.trim();
     if (typeof body.llm.temperature === 'number') next.temperature = body.llm.temperature;
     setSetting('llm', next);
@@ -90,8 +91,17 @@ route('DELETE', '/api/todos/:id', ({ params }) => { deleteTodo(params.id); retur
 
 // ----- inbox -----
 route('GET', '/api/inbox', ({ query }) => listInbox({ includeDone: query.get('done') !== '0' }).map(inboxJson));
-// New items holding a bare link get read and summarized in the background (lang: the app's language).
-route('POST', '/api/inbox', ({ body }) => inboxJson(maybeDigest(createInbox(body.text, !!body.done), body.lang)));
+// New items holding a bare link or attached images get read and summarized in the background (lang: the app's language).
+route('POST', '/api/inbox', ({ body }) => {
+  const images = cleanImages(body.images);
+  if (images.length) {
+    const userNote = String(body.text || '').trim();
+    const initialText = userNote || (body.lang === 'zh' ? '🖼 图片识别总结中…' : '🖼 Summarizing image…');
+    const row = createInbox(initialText, !!body.done);
+    return inboxJson(row.done ? row : queueImageDigest(row, images, userNote, body.lang));
+  }
+  return inboxJson(maybeDigest(createInbox(body.text, !!body.done), body.lang));
+});
 route('POST', '/api/inbox/batch', ({ body }) => {
   const r = batchInbox(body.ops);
   const queued = Object.values(r.created).map((id) => { try { return maybeDigest(getInbox(id), body.lang).meta; } catch { return null; } });
@@ -170,7 +180,7 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > 1_000_000) throw new HttpError(413, 'Body too large');
+    if (size > 20_000_000) throw new HttpError(413, 'Body too large');
     chunks.push(c);
   }
   if (!chunks.length) return {};

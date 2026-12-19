@@ -23,6 +23,7 @@ export interface InboxRow { id: string; text: string; done: number; sort: number
 /** Link-summary state of an item: what the reader found and the key points the AI pulled out. */
 export interface InboxMeta {
   digest?: 'pending' | 'done' | 'failed';
+  kind?: 'link' | 'image';
   lang?: string;
   url?: string;
   skill?: string;

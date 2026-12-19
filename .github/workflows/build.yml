@@ -59,9 +59,12 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: PromptCal ${{ github.ref_name }}
           releaseBody: |
+            - **What's new in v0.7.0:**
+              - **Native image paste & forwarding across macOS, Windows, and Android:** paste screenshots, copied image files, or share photos directly to extract Calendar events, To-dos, or summarized Inbox entries with key points.
+              - **Android "Line & Layer" redesign:** matches the desktop aesthetic with Instrument Serif typography, 5 Riso palettes (light/dark), hand-cut paper backdrop with topographic contours, Month/Week/Day/Agenda views, and native image Share Sheet support (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`).
             - **macOS (Apple Silicon):** open the `.dmg` and drag PromptCal to Applications. The app is ad-hoc signed, so the first launch needs right-click → Open (or `xattr -dr com.apple.quarantine /Applications/PromptCal.app`).
             - **Windows:** run the `-setup.exe`.
-            - **Android:** install the `.apk`, open Settings to paste your `connection.json` bundle, and share links from WeChat/Zhihu/Xiaohongshu/X directly to PromptCal Inbox.
+            - **Android:** install the `.apk`, open Settings to paste your `connection.json` bundle, and share links or images from WeChat/Zhihu/Xiaohongshu/X/Photos directly to PromptCal.
           releaseDraft: false
           prerelease: false
 

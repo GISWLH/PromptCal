@@ -25,6 +25,7 @@ import { buildNow } from './now';
 import { openPalette, openShortcuts, setCommands, invalidateSearch } from './palette';
 import { h, icon, toast } from './ui';
 import { TZ, isoToFc, fcToIso, fcYmd, fcNow } from './tz';
+import { clipboardHasImages, extractImagesFromClipboard, processImageSources } from './images';
 import './styles.css';
 
 applyAppearance();
@@ -383,6 +384,13 @@ setCommands(() => [
   { id: 'inbox', label: t.cmdInbox, icon: 'inbox', keys: 'I', run: () => toggleInbox() },
   { id: 'todos', label: t.cmdTodos, icon: 'list', keys: 'L', run: () => toggleSidebar() },
   { id: 'focus', label: t.cmdFocus, icon: 'focus', keys: 'F', run: toggleFocus },
+  {
+    id: 'paste-img', label: t.pasteImageCmd, icon: 'image', keys: 'Ctrl+V',
+    run: () => void extractImagesFromClipboard().then((imgs) => {
+      if (!imgs.length) toast(t.noClipImage);
+      else window.dispatchEvent(new CustomEvent('pc:attach-images', { detail: { images: imgs } }));
+    }),
+  },
   { id: 'chat', label: t.cmdChat, icon: 'chat', run: () => window.dispatchEvent(new Event('pc:toggle-chat')) },
   { id: 'theme', label: t.cmdTheme, icon: 'moon', run: () => setPref('pc.theme', isDark() ? 'light' : 'dark') },
   { id: 'palette', label: `${t.cmdPalette} · ${t.palettes[nextPalette()]}`, icon: 'palette', run: () => setPref('pc.palette', nextPalette()) },
@@ -490,6 +498,12 @@ void boot().then(() => {
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
   const tag = (e.target as HTMLElement).tagName;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && inTauri) {
+    void extractImagesFromClipboard().then((imgs) => {
+      if (imgs.length) window.dispatchEvent(new CustomEvent('pc:attach-images', { detail: { images: imgs } }));
+    });
+    return;
+  }
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.querySelector('.modal-back, .palette-back') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (k === 'n') openEventEditor({});
@@ -503,4 +517,52 @@ document.addEventListener('keydown', (e) => {
   else if (k === '?') openShortcuts();
   else if (/^[1-5]$/.test(k)) setView(VIEWS[Number(k) - 1][0]);
   else if (k === '/') { e.preventDefault(); (document.querySelector('.chat-input') as HTMLElement)?.focus(); }
+});
+
+// Global image paste (when focus is on the calendar canvas instead of an input).
+window.addEventListener('paste', (e) => {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.chat-input, .inbox-add')) return;
+  const tag = target?.tagName || '';
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+  const hasImg = clipboardHasImages(e);
+  if (!hasImg && e.clipboardData?.getData('text/plain')?.trim()) return;
+  if (hasImg) e.preventDefault();
+  void extractImagesFromClipboard(e).then((imgs) => {
+    if (imgs.length) window.dispatchEvent(new CustomEvent('pc:attach-images', { detail: { images: imgs } }));
+  });
+});
+
+// Drag & drop image files from Explorer / Finder directly onto PromptCal.
+let dragDepth = 0;
+const dropBadge = h('div', { class: 'drop-overlay', hidden: true }, icon('image', 22), h('span', {}, t.dropImageHint));
+shell.appendChild(dropBadge);
+const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files');
+window.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  shell.classList.add('drop-active');
+  dropBadge.hidden = false;
+});
+window.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+});
+window.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) { shell.classList.remove('drop-active'); dropBadge.hidden = true; }
+});
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  shell.classList.remove('drop-active');
+  dropBadge.hidden = true;
+  const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return;
+  void processImageSources(files).then((imgs) => {
+    if (imgs.length) window.dispatchEvent(new CustomEvent('pc:attach-images', { detail: { images: imgs } }));
+  });
 });

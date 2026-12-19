@@ -139,6 +139,10 @@ class PromptCalClient(initialConfig: ConnConfig) {
         reqObj("PATCH", "/api/calendars/${enc(id)}", JSONObject().put("syncEnabled", syncEnabled))
     }
 
+    suspend fun updateCalendarVisibility(id: String, visible: Boolean) {
+        reqObj("PATCH", "/api/calendars/${enc(id)}", JSONObject().put("visible", visible))
+    }
+
     suspend fun getEvents(fromIso: String, toIso: String): Pair<List<CalEvent>, String> {
         val (arr, raw) = reqArr("GET", "/api/events?from=${enc(fromIso)}&to=${enc(toIso)}")
         return CalEvent.listFromJson(arr) to raw
@@ -152,6 +156,7 @@ class PromptCalClient(initialConfig: ConnConfig) {
         calendarId: String?,
         location: String,
         description: String,
+        color: String? = null,
     ) {
         val body = JSONObject().apply {
             put("title", title)
@@ -161,6 +166,7 @@ class PromptCalClient(initialConfig: ConnConfig) {
             if (!calendarId.isNullOrBlank()) put("calendarId", calendarId)
             put("location", location)
             put("description", description)
+            if (!color.isNullOrBlank()) put("color", color)
         }
         requestRaw("POST", "/api/events", body)
     }
@@ -173,6 +179,8 @@ class PromptCalClient(initialConfig: ConnConfig) {
         allDay: Boolean,
         location: String,
         description: String,
+        color: String? = null,
+        clearColor: Boolean = false,
     ) {
         val body = JSONObject().apply {
             put("title", title)
@@ -181,6 +189,7 @@ class PromptCalClient(initialConfig: ConnConfig) {
             put("allDay", allDay)
             put("location", location)
             put("description", description)
+            if (clearColor) put("color", JSONObject.NULL) else if (!color.isNullOrBlank()) put("color", color)
         }
         reqObj("PATCH", "/api/events/${enc(id)}", body)
     }
@@ -232,8 +241,11 @@ class PromptCalClient(initialConfig: ConnConfig) {
         return InboxItem.listFromJson(arr) to raw
     }
 
-    suspend fun createInbox(text: String, lang: String): InboxItem =
-        InboxItem.fromJson(reqObj("POST", "/api/inbox", JSONObject().put("text", text).put("lang", lang)))
+    suspend fun createInbox(text: String, lang: String, images: List<String> = emptyList()): InboxItem {
+        val body = JSONObject().put("text", text).put("lang", lang)
+        if (images.isNotEmpty()) body.put("images", JSONArray(images))
+        return InboxItem.fromJson(reqObj("POST", "/api/inbox", body))
+    }
 
     suspend fun updateInbox(id: String, text: String? = null, done: Boolean? = null): InboxItem {
         val body = JSONObject().apply {
@@ -270,8 +282,11 @@ class PromptCalClient(initialConfig: ConnConfig) {
 
     suspend fun startAgentJob(messages: List<ChatMessage>, timezone: String): String {
         val arr = JSONArray()
-        messages.takeLast(14).forEach {
-            arr.put(JSONObject().put("role", it.role).put("content", it.content))
+        messages.takeLast(14).forEach { msg ->
+            val obj = JSONObject().put("role", msg.role).put("content", msg.content)
+            val imgs = if (msg.images.isNotEmpty()) msg.images else msg.thumbs
+            if (msg.role == "user" && imgs.isNotEmpty()) obj.put("images", JSONArray(imgs))
+            arr.put(obj)
         }
         val body = JSONObject().put("messages", arr).put("timezone", timezone)
         return reqObj("POST", "/api/agent/jobs", body).getString("id")

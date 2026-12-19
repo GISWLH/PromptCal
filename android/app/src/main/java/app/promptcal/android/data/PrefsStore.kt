@@ -24,6 +24,21 @@ class PrefsStore(context: Context) {
     fun loadTheme(): String = prefs.getString("theme", "auto") ?: "auto"
     fun saveTheme(theme: String) = prefs.edit().putString("theme", theme).apply()
 
+    fun loadPalette(): String = prefs.getString("palette", "riso") ?: "riso"
+    fun savePalette(palette: String) = prefs.edit().putString("palette", palette).apply()
+
+    fun loadMotion(): String = prefs.getString("motion", "full") ?: "full"
+    fun saveMotion(motion: String) = prefs.edit().putString("motion", motion).apply()
+
+    fun loadContours(): Boolean = prefs.getBoolean("contours", true)
+    fun saveContours(on: Boolean) = prefs.edit().putBoolean("contours", on).apply()
+
+    fun loadArtSeed(): Int = prefs.getInt("art_seed", 7)
+    fun saveArtSeed(seed: Int) = prefs.edit().putInt("art_seed", seed).apply()
+
+    fun loadCalView(): String = prefs.getString("cal_view", "month") ?: "month"
+    fun saveCalView(view: String) = prefs.edit().putString("cal_view", view).apply()
+
     fun loadLang(): String = prefs.getString("lang", "zh") ?: "zh"
     fun saveLang(lang: String) = prefs.edit().putString("lang", lang).apply()
 
@@ -52,8 +67,10 @@ class PrefsStore(context: Context) {
     }
 
     fun saveChat(msgs: List<ChatMessage>) {
+        val recent = msgs.takeLast(40)
+        val thumbIndices = recent.indices.filter { recent[it].thumbs.isNotEmpty() }.takeLast(12).toSet()
         val arr = JSONArray()
-        msgs.takeLast(40).forEach { arr.put(it.toJson()) }
+        recent.forEachIndexed { idx, msg -> arr.put(msg.toJson(includeThumbs = idx in thumbIndices)) }
         saveCache("chat", arr.toString())
     }
 }

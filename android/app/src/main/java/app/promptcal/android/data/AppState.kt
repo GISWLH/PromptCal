@@ -1,6 +1,7 @@
 package app.promptcal.android.data
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.random.Random
 
 class AppState(
     val prefs: PrefsStore,
@@ -22,9 +24,23 @@ class AppState(
 
     var themeMode by mutableStateOf(prefs.loadTheme())
         private set
+    var palette by mutableStateOf(prefs.loadPalette())
+        private set
+    var motion by mutableStateOf(prefs.loadMotion())
+        private set
+    var contours by mutableStateOf(prefs.loadContours())
+        private set
+    var artSeed by mutableIntStateOf(prefs.loadArtSeed())
+        private set
+    var calView by mutableStateOf(prefs.loadCalView())
+        private set
     var lang by mutableStateOf(prefs.loadLang())
         private set
     val isZh: Boolean get() = lang == "zh"
+
+    var selectedTab by mutableIntStateOf(if (conn.isConfigured) 0 else 4)
+    var pendingChatImages by mutableStateOf<List<ProcessedImage>>(emptyList())
+    var pendingChatDraft by mutableStateOf("")
 
     var online by mutableStateOf(false)
     var syncingNow by mutableStateOf(false)
@@ -70,6 +86,38 @@ class AppState(
     fun setTheme(mode: String) {
         themeMode = mode
         prefs.saveTheme(mode)
+    }
+
+    fun setPalette(name: String) {
+        palette = name
+        prefs.savePalette(name)
+    }
+
+    fun setMotion(mode: String) {
+        motion = mode
+        prefs.saveMotion(mode)
+    }
+
+    fun setContours(on: Boolean) {
+        contours = on
+        prefs.saveContours(on)
+    }
+
+    fun reshuffleArt() {
+        val next = Random.nextInt(1, 999_999)
+        artSeed = next
+        prefs.saveArtSeed(next)
+    }
+
+    fun setCalView(view: String) {
+        calView = view
+        prefs.saveCalView(view)
+    }
+
+    fun handoffImagesToChat(images: List<ProcessedImage>, draft: String = "") {
+        pendingChatImages = (pendingChatImages + images).take(ImageUtils.MAX_IMAGES)
+        if (draft.isNotBlank()) pendingChatDraft = draft
+        selectedTab = 3
     }
 
     fun setLanguage(l: String) {
@@ -224,15 +272,30 @@ class AppState(
         }
     }
 
-    fun addInboxItem(text: String) {
+    fun addInboxItem(text: String, images: List<String> = emptyList()) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty() && images.isEmpty()) return
         scope.launch {
             try {
-                client.createInbox(trimmed, lang)
+                client.createInbox(trimmed, lang, images)
                 refreshInboxOnly()
+                if (images.isNotEmpty()) {
+                    showMessage(if (isZh) "已存入 Inbox，AI 正在识图总结…" else "Saved to Inbox; summarizing image…")
+                }
             } catch (e: Exception) {
                 showMessage(e.message ?: "添加失败")
+            }
+        }
+    }
+
+    fun toggleCalendarVisibility(id: String, visible: Boolean) {
+        calendars = calendars.map { if (it.id == id) it.copy(visible = visible) else it }
+        scope.launch {
+            try {
+                client.updateCalendarVisibility(id, visible)
+                refreshAll()
+            } catch (e: Exception) {
+                showMessage(e.message ?: "更新失败")
             }
         }
     }
@@ -337,13 +400,15 @@ class AppState(
         calendarId: String?,
         location: String,
         description: String,
+        color: String? = null,
+        clearColor: Boolean = false,
     ) {
         scope.launch {
             try {
                 if (existingId == null) {
-                    client.createEvent(title, start, end, allDay, calendarId, location, description)
+                    client.createEvent(title, start, end, allDay, calendarId, location, description, color)
                 } else {
-                    client.updateEvent(existingId, title, start, end, allDay, location, description)
+                    client.updateEvent(existingId, title, start, end, allDay, location, description, color, clearColor)
                 }
                 refreshAll()
             } catch (e: Exception) {
@@ -363,10 +428,16 @@ class AppState(
         }
     }
 
-    fun sendChat(prompt: String) {
+    fun sendChat(prompt: String, attached: List<ProcessedImage> = emptyList()) {
         val text = prompt.trim()
-        if (text.isEmpty() || chatBusy) return
-        val next = chatMessages + ChatMessage("user", text)
+        if ((text.isEmpty() && attached.isEmpty()) || chatBusy) return
+        val userMsg = ChatMessage(
+            role = "user",
+            content = text,
+            images = attached.map { it.dataUrl },
+            thumbs = attached.map { it.thumbUrl },
+        )
+        val next = chatMessages + userMsg
         chatMessages = next
         prefs.saveChat(next)
         chatBusy = true
@@ -376,11 +447,11 @@ class AppState(
             try {
                 val jobId = client.startAgentJob(next, settings.timezone)
                 while (true) {
-                    delay(700)
+                    delay(550)
                     val st = client.pollAgentJob(jobId)
                     chatSteps = st.steps
                     if (st.status == "done") {
-                        val reply = ChatMessage("assistant", st.reply.orEmpty(), st.actions)
+                        val reply = ChatMessage("assistant", st.reply.orEmpty().ifBlank { "✓" }, st.actions)
                         val updated = chatMessages + reply
                         chatMessages = updated
                         prefs.saveChat(updated)

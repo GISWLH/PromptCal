@@ -265,6 +265,61 @@ fn vault_write(vault: String, file: String, content: String) -> Result<(), Strin
     fs::write(p, content).map_err(|e| e.to_string())
 }
 
+/// Reads image files (copied in Explorer/Finder) or raw bitmap screenshots from the OS clipboard
+/// and returns them as base64 data URLs (up to 4 images).
+#[tauri::command]
+fn read_clipboard_images() -> Result<Vec<String>, String> {
+    use base64::Engine as _;
+    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let engine = base64::engine::general_purpose::STANDARD;
+
+    if let Ok(files) = cb.get().file_list() {
+        let mut out = Vec::new();
+        for p in files {
+            if out.len() >= 4 {
+                break;
+            }
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            let mime = match ext.as_str() {
+                "png" => "image/png",
+                "jpg" | "jpeg" => "image/jpeg",
+                "webp" => "image/webp",
+                "gif" => "image/gif",
+                _ => continue,
+            };
+            let meta = match fs::metadata(&p) {
+                Ok(m) if m.is_file() && m.len() <= 20 * 1024 * 1024 => m,
+                _ => continue,
+            };
+            let _ = meta;
+            if let Ok(bytes) = fs::read(&p) {
+                out.push(format!("data:{mime};base64,{}", engine.encode(bytes)));
+            }
+        }
+        if !out.is_empty() {
+            return Ok(out);
+        }
+    }
+
+    if let Ok(img) = cb.get_image() {
+        let mut buf = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut buf, img.width as u32, img.height as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+            writer.write_image_data(&img.bytes).map_err(|e| e.to_string())?;
+        }
+        return Ok(vec![format!("data:image/png;base64,{}", engine.encode(buf))]);
+    }
+
+    Ok(vec![])
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     app.exit(0);
@@ -326,7 +381,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             api, get_connection, save_connection, google_connect, set_layer, set_skip_taskbar, quit,
-            open_url, platform, obsidian_vaults, vault_read, vault_write
+            open_url, platform, obsidian_vaults, vault_read, vault_write, read_clipboard_images
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptCal");

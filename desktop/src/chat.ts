@@ -1,16 +1,40 @@
 import { api, ApiError, openUrl } from './api';
 import { t } from './i18n';
 import { refreshAll } from './store';
-import { h, icon, escapeHtml } from './ui';
+import { h, icon, escapeHtml, modal } from './ui';
 import { TZ } from './tz';
+import { MAX_IMAGES, clipboardHasImages, extractImagesFromClipboard, pickImageFiles, type AttachedImage } from './images';
 
-interface Msg { role: 'user' | 'assistant'; content: string; actions?: { summary: string; ok: boolean }[]; error?: boolean }
+interface Msg { role: 'user' | 'assistant'; content: string; images?: string[]; thumbs?: string[]; actions?: { summary: string; ok: boolean }[]; error?: boolean }
 interface Step { tool: string; detail: string; state: 'run' | 'ok' | 'fail' }
 interface AgentResult { reply: string; actions: { summary: string; ok: boolean }[] }
 
 const KEY = 'pc.chat';
-let history: Msg[] = JSON.parse(localStorage.getItem(KEY) || '[]');
-const persist = () => localStorage.setItem(KEY, JSON.stringify(history.slice(-40)));
+let history: Msg[] = (() => {
+  try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; }
+})();
+function persist() {
+  const recent = history.slice(-40);
+  const imgIdxs: number[] = [];
+  recent.forEach((m, i) => { if (m.thumbs?.length) imgIdxs.push(i); });
+  const keepThumbs = new Set(imgIdxs.slice(-12));
+  const slim = recent.map((m, i) => {
+    const copy: Msg = { role: m.role, content: m.content, ...(m.actions ? { actions: m.actions } : {}), ...(m.error ? { error: m.error } : {}) };
+    if (keepThumbs.has(i) && m.thumbs?.length) copy.thumbs = m.thumbs;
+    return copy;
+  });
+  try {
+    localStorage.setItem(KEY, JSON.stringify(slim));
+  } catch {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(slim.map(({ thumbs: _t, ...rest }) => rest)));
+    } catch { /* ignore storage quota errors */ }
+  }
+}
+
+function previewImage(src: string) {
+  modal(t.imagePreview, h('div', { class: 'img-preview-wrap' }, h('img', { src, class: 'img-preview' })));
+}
 
 const shortUrl = (u: string) => { try { const x = new URL(u.replace(/&amp;/g, '&')); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? '/…' : ''); } catch { return u; } };
 const anchor = (url: string, label: string) => `<a class="link" href="${url}" data-url="${url}">${label}</a>`;
@@ -61,16 +85,39 @@ const stepLabel = (s: Step) => (t.steps as Record<string, string>)[s.tool] || s.
 export function buildChat(): HTMLElement {
   let open = localStorage.getItem('pc.chatOpen') !== '0';
   let busy = false;
+  let pending: AttachedImage[] = [];
   let steps: Step[] = [];
   let started = 0;
   let ticker: ReturnType<typeof setInterval> | undefined;
   const log = h('div', { class: 'chat-log' });
+  const imgStrip = h('div', { class: 'chat-imgs', hidden: true });
   const input = h('textarea', { class: 'chat-input', rows: 1, placeholder: t.chatPlaceholder });
+  const imgBtn = h('button', { type: 'button', class: 'icon-btn img-btn', title: t.attachImage }, icon('image', 15));
   const sendBtn = h('button', { class: 'send-btn' }, icon('send', 15));
   const toggleBtn = h('button', { class: 'icon-btn ghosty' }, icon(open ? 'chevDown' : 'chevUp'));
   const clearBtn = h('button', { class: 'icon-btn ghosty' }, icon('trash', 14));
   const dock = h('section', { class: `chat ${open ? 'open' : ''}` });
   const progress = h('div', { class: 'msg-row assistant' });
+
+  const renderPending = () => {
+    imgStrip.hidden = pending.length === 0;
+    input.placeholder = pending.length ? t.chatImagePh : t.chatPlaceholder;
+    imgStrip.replaceChildren(...pending.map((img, i) =>
+      h('div', { class: 'chat-thumb' },
+        h('img', { src: img.thumbUrl, alt: 'attachment', onclick: () => previewImage(img.dataUrl) }),
+        h('button', {
+          type: 'button', class: 'thumb-del', title: t.delete,
+          onclick: (e: Event) => { e.stopPropagation(); pending.splice(i, 1); renderPending(); },
+        }, icon('x', 10)))));
+  };
+
+  const addPending = (imgs: AttachedImage[]) => {
+    if (!imgs.length) return;
+    pending = [...pending, ...imgs].slice(0, MAX_IMAGES);
+    if (!open) setOpen(true);
+    renderPending();
+    input.focus();
+  };
 
   const renderProgress = () => {
     const secs = Math.max(0, Math.floor((Date.now() - started) / 1000));
@@ -89,8 +136,19 @@ export function buildChat(): HTMLElement {
     log.replaceChildren();
     for (const m of history) {
       const bubble = h('div', { class: `msg ${m.role} ${m.error ? 'error' : ''}` });
-      if (m.role === 'assistant') bubble.innerHTML = md(m.content);
-      else bubble.textContent = m.content;
+      if (m.role === 'assistant') {
+        bubble.innerHTML = md(m.content);
+      } else {
+        const displayImgs = m.thumbs?.length ? m.thumbs : m.images;
+        if (displayImgs?.length) {
+          bubble.appendChild(h('div', { class: 'msg-imgs' }, ...displayImgs.map((src, i) =>
+            h('img', {
+              src, class: 'msg-img', alt: 'attached',
+              onclick: () => previewImage(m.images?.[i] || src),
+            }))));
+        }
+        if (m.content) bubble.appendChild(h('div', {}, m.content));
+      }
       const row = h('div', { class: `msg-row ${m.role}` }, bubble);
       if (m.actions?.length) row.appendChild(h('div', { class: 'actions' }, ...m.actions.map((a) =>
         h('span', { class: `action ${a.ok ? '' : 'fail'}` }, icon(a.ok ? 'check' : 'x', 11), a.summary))));
@@ -123,11 +181,18 @@ export function buildChat(): HTMLElement {
 
   async function send() {
     const text = input.value.trim();
-    if (!text || busy) return;
+    if ((!text && !pending.length) || busy) return;
     if (!open) setOpen(true);
+    const sentImgs = pending.slice();
+    pending = [];
+    renderPending();
     input.value = '';
     autosize();
-    history.push({ role: 'user', content: text });
+    history.push({
+      role: 'user',
+      content: text,
+      ...(sentImgs.length ? { images: sentImgs.map((x) => x.dataUrl), thumbs: sentImgs.map((x) => x.thumbUrl) } : {}),
+    });
     busy = true;
     steps = [];
     started = Date.now();
@@ -137,7 +202,9 @@ export function buildChat(): HTMLElement {
     render();
     try {
       const r = await runAgent({
-        messages: history.filter((m) => !m.error).slice(-16).map(({ role, content }) => ({ role, content })),
+        messages: history.filter((m) => !m.error).slice(-16).map(({ role, content, images }) => ({
+          role, content, ...(images?.length ? { images } : {}),
+        })),
         timezone: TZ,
       });
       history.push({ role: 'assistant', content: r.reply || '✓', actions: r.actions });
@@ -171,6 +238,19 @@ export function buildChat(): HTMLElement {
     void openUrl(a.dataset.url!);
   });
   input.addEventListener('input', autosize);
+  input.addEventListener('paste', (e) => {
+    const hasImg = clipboardHasImages(e);
+    const hasText = Boolean(e.clipboardData?.getData('text/plain')?.trim());
+    if (hasImg || !hasText) {
+      if (hasImg) e.preventDefault();
+      void extractImagesFromClipboard(e).then((imgs) => {
+        if (imgs.length) addPending(imgs);
+      });
+    }
+  });
+  imgBtn.addEventListener('click', () => {
+    void pickImageFiles().then((imgs) => { if (imgs.length) addPending(imgs); });
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void send(); }
   });
@@ -178,14 +258,27 @@ export function buildChat(): HTMLElement {
   sendBtn.addEventListener('click', () => void send());
   toggleBtn.addEventListener('click', () => setOpen(!open));
   window.addEventListener('pc:toggle-chat', () => { dock.classList.toggle('hidden'); if (!dock.classList.contains('hidden')) input.focus(); });
-  clearBtn.addEventListener('click', () => { history = []; persist(); render(); });
+  window.addEventListener('pc:attach-images', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ images: AttachedImage[]; text?: string; autoSend?: boolean }>).detail;
+    if (!detail?.images?.length) return;
+    dock.classList.remove('hidden');
+    if (detail.text) {
+      input.value = input.value.trim() ? `${input.value.trim()} ${detail.text}` : detail.text;
+      autosize();
+    }
+    addPending(detail.images);
+    if (detail.autoSend) void send();
+  });
+  clearBtn.addEventListener('click', () => { history = []; pending = []; renderPending(); persist(); render(); });
 
   dock.append(
     log,
+    imgStrip,
     h('div', { class: 'chat-bar' },
       h('span', { class: 'ai-badge' }, icon('sparkle', 14)),
-      input, clearBtn, toggleBtn, sendBtn, h('i', { class: 'chat-glow' })),
+      input, imgBtn, clearBtn, toggleBtn, sendBtn, h('i', { class: 'chat-glow' })),
   );
+  renderPending();
   render();
   return dock;
 }

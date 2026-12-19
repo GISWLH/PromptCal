@@ -6,6 +6,7 @@ import { store, mutate, onStore, loadInbox } from './store';
 import { burstFrom } from './fx';
 import { h, icon, lineArt } from './ui';
 import { showInboxCard, hideCard } from './hovercard';
+import { MAX_IMAGES, clipboardHasImages, extractImagesFromClipboard, type AttachedImage } from './images';
 
 const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>()]+)/g;
 
@@ -30,16 +31,24 @@ const HAS_LINK = /https?:\/\/\S/;
 const lastDigest = new Map<string, string | undefined>();
 const summarize = (x: InboxItem) => mutate(() => api('POST', `/api/inbox/${x.id}/digest`, { lang }), 'inbox');
 
-/** "[title](url) — gist": the gist after a link is shown as a quieter second line. */
-function splitGist(s: string): [string, string] {
+/** "[title](url) — gist" or "🖼 title — gist": the gist is shown as a quieter second line. */
+function splitGist(s: string, isImage = false): [string, string] {
   const link = /\[[^\]]*\]\(https?:\/\/[^)\s]+\)/.exec(s);
-  const i = link ? s.indexOf(' — ', link.index + link[0].length) : -1;
-  return i >= 0 ? [s.slice(0, i), s.slice(i + 3).trim()] : [s, ''];
+  if (link) {
+    const i = s.indexOf(' — ', link.index + link[0].length);
+    return i >= 0 ? [s.slice(0, i), s.slice(i + 3).trim()] : [s, ''];
+  }
+  if (isImage || s.startsWith('🖼')) {
+    const i = s.indexOf(' — ');
+    return i >= 0 ? [s.slice(0, i), s.slice(i + 3).trim()] : [s, ''];
+  }
+  return [s, ''];
 }
 
 function item(x: InboxItem) {
   const d = x.meta?.digest;
-  const [head, gist] = splitGist(x.text);
+  const isImage = x.meta?.kind === 'image' || x.text.startsWith('🖼');
+  const [head, gist] = splitGist(x.text, isImage);
   const text = h('div', { class: 'inbox-text' }, ...richText(head),
     gist ? h('span', { class: 'inbox-gist' }, gist) : null,
     d === 'pending' ? h('span', { class: 'inbox-reading' }, h('span', { class: 'spin' }), t.reading) : null,
@@ -89,13 +98,61 @@ function item(x: InboxItem) {
 
 export function buildInbox(): HTMLElement {
   const input = h('textarea', { class: 'input add-todo inbox-add', rows: 1, placeholder: `+  ${t.capturePh}` }) as HTMLTextAreaElement;
+  const imgBar = h('div', { class: 'inbox-img-bar', hidden: true });
+  let inboxImages: AttachedImage[] = [];
+
+  const submitInbox = async () => {
+    const text = input.value.trim();
+    if (!text && !inboxImages.length) return;
+    const imgs = inboxImages.map((x) => x.dataUrl);
+    input.value = '';
+    input.style.height = 'auto';
+    inboxImages = [];
+    renderImgBar();
+    await mutate(() => api('POST', '/api/inbox', imgs.length ? { text, images: imgs, lang } : { text, lang }), 'inbox');
+  };
+
+  const renderImgBar = () => {
+    imgBar.hidden = inboxImages.length === 0;
+    if (!inboxImages.length) { imgBar.replaceChildren(); return; }
+    imgBar.replaceChildren(
+      h('div', { class: 'inbox-thumbs' }, ...inboxImages.map((img) => h('img', { src: img.thumbUrl, class: 'inbox-thumb', alt: 'attached' }))),
+      h('div', { class: 'inbox-img-acts' },
+        h('button', { type: 'button', class: 'btn small primary', onclick: () => void submitInbox() }, t.saveImageInbox),
+        h('button', {
+          type: 'button', class: 'btn small',
+          onclick: () => {
+            const imgs = inboxImages.slice();
+            const text = input.value.trim();
+            inboxImages = [];
+            input.value = '';
+            input.style.height = 'auto';
+            renderImgBar();
+            window.dispatchEvent(new CustomEvent('pc:attach-images', { detail: { images: imgs, text } }));
+          },
+        }, icon('sparkle', 11), t.toAiSchedule),
+        h('button', {
+          type: 'button', class: 'icon-btn tiny', title: t.cancel,
+          onclick: () => { inboxImages = []; renderImgBar(); },
+        }, icon('x', 11))));
+  };
+
   input.addEventListener('keydown', async (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
     e.preventDefault();
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = '';
-    await mutate(() => api('POST', '/api/inbox', { text, lang }), 'inbox');
+    await submitInbox();
+  });
+  input.addEventListener('paste', (e) => {
+    const hasImg = clipboardHasImages(e);
+    const hasText = Boolean(e.clipboardData?.getData('text/plain')?.trim());
+    if (hasImg || !hasText) {
+      if (hasImg) e.preventDefault();
+      void extractImagesFromClipboard(e).then((imgs) => {
+        if (!imgs.length) return;
+        inboxImages = [...inboxImages, ...imgs].slice(0, MAX_IMAGES);
+        renderImgBar();
+      });
+    }
   });
   // Pasting a link captures it immediately.
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(90, input.scrollHeight) + 'px'; });
@@ -126,5 +183,5 @@ export function buildInbox(): HTMLElement {
 
   return h('aside', { class: 'inbox-pane' },
     h('div', { class: 'side-head' }, h('h4', {}, t.inbox), count),
-    input, list);
+    input, imgBar, list);
 }

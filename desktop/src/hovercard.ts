@@ -50,22 +50,24 @@ const SKILL_NAMES: Record<string, [string, string]> = {
   wechat: ['WeChat', '微信公众号'], zhihu: ['Zhihu', '知乎'], xhs: ['Xiaohongshu', '小红书'], x: ['X', 'X'], web: ['Web', '网页'],
 };
 
-/** An Inbox link the AI has read: its title, one-line gist and key points. */
+/** An Inbox link or image the AI has read: its title, one-line gist and key points. */
 function buildInbox(x: InboxItem): HTMLElement | null {
   const m = x.meta;
   if (m?.digest !== 'done' || !m.points?.length) return null;
   const link = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/.exec(x.text);
   const dash = x.text.indexOf(' — ', link ? link.index + link[0].length : 0);
+  const title = link ? link[1] : dash >= 0 ? x.text.slice(0, dash).trim() : x.text;
   const gist = dash >= 0 ? x.text.slice(dash + 3).trim() : '';
+  const isImage = m.kind === 'image' || x.text.startsWith('🖼');
   let host = '';
   try { host = new URL(m.url || link?.[2] || '').hostname.replace(/^www\./, ''); } catch { /* no url */ }
-  const skill = SKILL_NAMES[m.skill || '']?.[lang === 'zh' ? 1 : 0];
+  const skill = isImage ? (lang === 'zh' ? '图片识别' : 'Image') : SKILL_NAMES[m.skill || '']?.[lang === 'zh' ? 1 : 0];
   return h('div', { class: 'hovercard inbox-card' },
-    h('div', { class: 'hc-title' }, link?.[1] || x.text),
+    h('div', { class: 'hc-title' }, title),
     gist ? h('div', { class: 'hc-gist' }, gist) : null,
     h('div', { class: 'hc-label' }, t.keyPoints),
     h('ul', { class: 'hc-points' }, ...m.points.map((p) => h('li', {}, p))),
-    h('div', { class: 'hc-row muted' }, icon('book', 12), [skill, host].filter(Boolean).join(' · ')));
+    h('div', { class: 'hc-row muted' }, icon(isImage ? 'image' : 'book', 12), [skill, host].filter(Boolean).join(' · ')));
 }
 
 export function showCard(el: HTMLElement, fe: EventApi) { present(el, () => build(fe)); }
