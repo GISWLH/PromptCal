@@ -2,7 +2,7 @@
 import { Draggable } from '@fullcalendar/interaction';
 import { api, openUrl, type InboxItem } from './api';
 import { t, lang } from './i18n';
-import { store, mutate, onStore, loadInbox } from './store';
+import { store, mutate, onStore, loadInbox, toggleInbox } from './store';
 import { burstFrom } from './fx';
 import { h, icon, lineArt } from './ui';
 import { showInboxCard, hideCard } from './hovercard';
@@ -45,10 +45,14 @@ function splitGist(s: string, isImage = false): [string, string] {
   return [s, ''];
 }
 
+const seenIds = new Set<string>();
+
 function item(x: InboxItem) {
   const d = x.meta?.digest;
   const isImage = x.meta?.kind === 'image' || x.text.startsWith('🖼');
   const [head, gist] = splitGist(x.text, isImage);
+  const steady = seenIds.has(x.id);
+  seenIds.add(x.id);
   const text = h('div', { class: 'inbox-text' }, ...richText(head),
     gist ? h('span', { class: 'inbox-gist' }, gist) : null,
     d === 'pending' ? h('span', { class: 'inbox-reading' }, h('span', { class: 'spin' }), t.reading) : null,
@@ -57,8 +61,8 @@ function item(x: InboxItem) {
       onclick: (e: Event) => { e.stopPropagation(); void summarize(x); },
     }, icon('alert', 12)) : null);
   const canSummarize = !x.done && d !== 'pending' && HAS_LINK.test(x.text);
-  const row = h('li', { class: `inbox-item ${x.done ? 'done' : ''} ${d === 'pending' ? 'reading' : ''}`, dataset: { kind: 'inbox', id: x.id, title: x.text } },
-    h('button', { class: 'tick', onclick: (e: Event) => { if (!x.done) burstFrom(e.currentTarget as Element, 10); void mutate(() => api('PATCH', `/api/inbox/${x.id}`, { done: !x.done }), 'inbox'); } }, x.done ? icon('check', 12) : null),
+  const row = h('li', { class: `inbox-item ${x.done ? 'done' : ''} ${d === 'pending' ? 'reading' : ''} ${steady ? 'steady' : ''}`, dataset: { kind: 'inbox', id: x.id, title: x.text } },
+    h('button', { class: 'tick', onclick: (e: Event) => { e.stopPropagation(); if (!x.done) burstFrom(e.currentTarget as Element, 10); void toggleInbox(x.id); } }, x.done ? icon('check', 12) : null),
     text,
     h('div', { class: 'inbox-acts' },
       canSummarize ? h('button', { class: 'icon-btn tiny', title: t.summarize, onclick: () => void summarize(x) }, icon('sparkle', 12)) : null,

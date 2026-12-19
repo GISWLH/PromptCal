@@ -46,14 +46,42 @@ data class GoogleSyncState(
     }
 }
 
+data class AndroidReleaseInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val size: Long = 0L,
+    val sha256: String = "",
+    val notes: String = "",
+    val updatedAt: String = "",
+) {
+    companion object {
+        fun fromJson(o: JSONObject?): AndroidReleaseInfo? {
+            if (o == null) return null
+            val code = o.optInt("versionCode", 0)
+            val name = o.optString("versionName", "").trim()
+            if (code <= 0 || name.isEmpty()) return null
+            return AndroidReleaseInfo(
+                versionCode = code,
+                versionName = name,
+                size = o.optLong("size", 0L),
+                sha256 = o.optString("sha256", "").trim().lowercase(),
+                notes = o.optString("notes", "").trim(),
+                updatedAt = o.optString("updatedAt", "").trim(),
+            )
+        }
+    }
+}
+
 data class VersionResponse(
     val version: Long,
     val google: GoogleSyncState,
+    val android: AndroidReleaseInfo? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = VersionResponse(
             version = o.optLong("version", 0L),
             google = GoogleSyncState.fromJson(o.optJSONObject("google")),
+            android = AndroidReleaseInfo.fromJson(o.optJSONObject("android")),
         )
     }
 }

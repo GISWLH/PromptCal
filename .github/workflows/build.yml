@@ -59,7 +59,11 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: PromptCal ${{ github.ref_name }}
           releaseBody: |
-            - **What's new in v0.7.0:**
+            - **What's new in v0.7.1:**
+              - **macOS & desktop calendar to-do fix:** clicking the checkbox inside a calendar grid cell now reliably checks off the to-do instead of opening the editor (`::before` focus overlay fix + enlarged hit area + WebKit `preventDefault`).
+              - **Zero-latency optimistic toggles:** checking off To-dos (calendar grid or sidebar) and Inbox items now updates instantaneously without waiting for two sequential network requests or flashing list re-animations.
+              - **Android fixed release signing & self-hosted in-app OTA updates:** permanently signed with a dedicated release keystore so future updates install smoothly in place without uninstalling, plus one-tap in-app OTA updates straight from your PromptCal server.
+            - **Previously in v0.7.0:**
               - **Native image paste & forwarding across macOS, Windows, and Android:** paste screenshots, copied image files, or share photos directly to extract Calendar events, To-dos, or summarized Inbox entries with key points.
               - **Android "Line & Layer" redesign:** matches the desktop aesthetic with Instrument Serif typography, 5 Riso palettes (light/dark), hand-cut paper backdrop with topographic contours, Month/Week/Day/Agenda views, and native image Share Sheet support (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`).
             - **macOS (Apple Silicon):** open the `.dmg` and drag PromptCal to Applications. The app is ad-hoc signed, so the first launch needs right-click → Open (or `xattr -dr com.apple.quarantine /Applications/PromptCal.app`).
@@ -88,9 +92,24 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Restore Android release keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/android-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/android-release.jks" >> "$GITHUB_ENV"
+
       - name: Run Android unit tests and build release APK
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Verify APK signing certificate
+        run: keytool -printcert -jarfile android/app/build/outputs/apk/release/app-release.apk | grep -E "Owner:|SHA256:"
 
       - name: Stage APK with versioned filename
         run: |

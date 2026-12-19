@@ -428,9 +428,14 @@ textarea.inbox-add, textarea.inbox-add.input { resize: none; line-height: 1.45; 
 .todo-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .todo-ev.done .todo-chip { opacity: .5; }
 .todo-ev.done .todo-chip-title { text-decoration: line-through; text-decoration-color: var(--c2); }
-.todo-check { flex: none; width: 12px; height: 12px; border-radius: 4px 3px 4px 3px; border: 1.5px solid var(--muted); display: grid; place-items: center; cursor: pointer; transition: transform .3s var(--spring); }
-.todo-check:hover { transform: scale(1.25) rotate(-8deg); }
+.fc .fc-event::before, .fc .fc-event::after { pointer-events: none !important; }
+.fc .todo-ev:focus::after, .fc .todo-ev.fc-event-selected::after { display: none !important; }
+.todo-check { position: relative; z-index: 6; flex: none; width: 13px; height: 13px; padding: 0; background: transparent; color: inherit; border-radius: 4px 3px 4px 3px; border: 1.5px solid var(--muted); display: grid; place-items: center; cursor: pointer; transition: transform .25s var(--spring), background .15s, border-color .15s; }
+.todo-check::before { content: ''; position: absolute; inset: -6px; }
+.todo-check * { pointer-events: none; }
+.todo-check:hover { transform: scale(1.2) rotate(-8deg); }
 .todo-check.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.todo.steady, .inbox-item.steady, .fc .fc-event.steady { animation: none !important; }
 
 /* page turns (View Transitions): only the calendar sheet and title move, the rest stays live */
 :root { view-transition-name: none; }

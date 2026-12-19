@@ -1,15 +1,19 @@
 package app.promptcal.android.data
 
+import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.promptcal.android.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.random.Random
@@ -58,6 +62,19 @@ class AppState(
     var chatSteps by mutableStateOf<List<AgentStep>>(emptyList())
 
     var snackbarMessage by mutableStateOf<String?>(null)
+
+    var availableUpdate by mutableStateOf<AndroidReleaseInfo?>(null)
+        private set
+    var dismissedUpdateCode by mutableIntStateOf(0)
+        private set
+    var otaDownloading by mutableStateOf(false)
+        private set
+    var otaProgress by mutableFloatStateOf(0f)
+        private set
+    var readyApkFile by mutableStateOf<File?>(null)
+        private set
+    var readyApkCode by mutableIntStateOf(0)
+        private set
 
     private var lastVersion: Long = 0L
     private var pollJob: Job? = null
@@ -155,6 +172,8 @@ class AppState(
             val v = client.getVersion(poke = poke)
             online = true
             googleState = v.google
+            val rel = v.android
+            availableUpdate = if (rel != null && rel.versionCode > BuildConfig.VERSION_CODE) rel else null
             if (forceRefresh || v.version != lastVersion) {
                 lastVersion = v.version
                 refreshAll()
@@ -480,5 +499,57 @@ class AppState(
     fun clearChat() {
         chatMessages = emptyList()
         prefs.saveChat(emptyList())
+    }
+
+    fun dismissUpdateBanner() {
+        availableUpdate?.let { dismissedUpdateCode = it.versionCode }
+    }
+
+    fun checkAndroidUpdateNow() {
+        scope.launch {
+            if (!conn.isConfigured) {
+                showMessage(if (isZh) "请先配置服务器连接" else "Configure server first")
+                return@launch
+            }
+            pollVersion(forceRefresh = false, poke = false)
+            val rel = availableUpdate
+            if (rel != null) {
+                dismissedUpdateCode = 0
+                showMessage(if (isZh) "发现新版本 v${rel.versionName}" else "Update v${rel.versionName} available")
+            } else {
+                showMessage(if (isZh) "当前已是最新版本 v${BuildConfig.VERSION_NAME}" else "Up to date (v${BuildConfig.VERSION_NAME})")
+            }
+        }
+    }
+
+    fun triggerOtaInstall(context: Context) {
+        val rel = availableUpdate ?: return
+        if (otaDownloading) return
+        val existing = readyApkFile
+        if (existing != null && existing.exists() && readyApkCode == rel.versionCode) {
+            if (!OtaUpdater.launchApkInstaller(context, existing)) {
+                showMessage(if (isZh) "请允许安装未知应用后再次点击「立即安装」" else "Allow app installs, then tap Install again")
+            }
+            return
+        }
+        scope.launch {
+            otaDownloading = true
+            otaProgress = 0f
+            try {
+                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val dest = File(dir, "PromptCal-v${rel.versionName}.apk")
+                client.downloadAndroidApk(dest, rel.sha256) { p -> otaProgress = p }
+                readyApkFile = dest
+                readyApkCode = rel.versionCode
+                otaProgress = 1f
+                if (!OtaUpdater.launchApkInstaller(context, dest)) {
+                    showMessage(if (isZh) "已下载完成！请开启安装权限后点「立即安装」" else "Downloaded! Grant permission then tap Install")
+                }
+            } catch (e: Exception) {
+                showMessage(e.message ?: if (isZh) "下载更新失败" else "Update download failed")
+            } finally {
+                otaDownloading = false
+            }
+        }
     }
 }

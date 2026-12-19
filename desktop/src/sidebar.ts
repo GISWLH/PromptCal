@@ -1,7 +1,7 @@
 import { Draggable } from '@fullcalendar/interaction';
 import { api, type Todo } from './api';
 import { t, lang } from './i18n';
-import { store, mutate, onStore } from './store';
+import { store, mutate, onStore, toggleTodo } from './store';
 import { openTodoEditor } from './editors';
 import { h, icon, parseYmd, lineArt } from './ui';
 import { burstFrom } from './fx';
@@ -18,13 +18,18 @@ function dueLabel(td: Todo): { text: string; cls: string } {
   return { text, cls };
 }
 
+const seenIds = new Set<string>();
+
 function todoItem(td: Todo) {
   const due = dueLabel(td);
+  const steady = seenIds.has(td.id);
+  seenIds.add(td.id);
   const toggle = (e: Event) => {
+    e.stopPropagation();
     if (!td.done) burstFrom(e.currentTarget as Element);
-    return mutate(() => api('PATCH', `/api/todos/${td.id}`, { done: !td.done }), 'todos');
+    void toggleTodo(td.id);
   };
-  return h('li', { class: `todo p${td.priority || 0} ${td.done ? 'done' : ''}`, dataset: { id: td.id, title: td.title } },
+  return h('li', { class: `todo p${td.priority || 0} ${td.done ? 'done' : ''} ${steady ? 'steady' : ''}`, dataset: { id: td.id, title: td.title } },
     h('button', { class: 'tick', onclick: toggle }, td.done ? icon('check', 12) : null),
     h('div', { class: 'todo-main', onclick: () => openTodoEditor(td) },
       h('div', { class: 'todo-title' }, td.title),

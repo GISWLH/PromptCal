@@ -15,6 +15,7 @@ import { buildIcs } from './ics.ts';
 import { batchInbox, createInbox, deleteInbox, getInbox, inboxJson, listInbox, promoteInbox, takeLease, updateInbox } from './inbox.ts';
 import { maybeDigest, queueDigest, queueImageDigest, resumeDigests } from './digest.ts';
 import { readUrl, SkillError, skillsStatus, updateSkills } from './skills/index.ts';
+import { getAndroidRelease, saveAndroidRelease, streamAndroidApk } from './ota.ts';
 import { HttpError, isValidTz, safeEqual } from './util.ts';
 
 type Handler = (ctx: { req: http.IncomingMessage; body: any; params: Record<string, string>; query: URLSearchParams }) => Promise<unknown> | unknown;
@@ -28,7 +29,7 @@ function route(method: string, path: string, h: Handler) {
 // ----- meta -----
 route('GET', '/api/version', ({ query }) => {
   if (query.get('poke') === '1') pokeSync(30);
-  return { version: getVersion(), google: syncState() };
+  return { version: getVersion(), google: syncState(), android: getAndroidRelease() };
 });
 
 route('GET', '/api/settings', () => {
@@ -215,6 +216,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (!path.startsWith('/api/')) throw new HttpError(404, 'Not found');
     const auth = req.headers.authorization || '';
     if (!auth.startsWith('Bearer ') || !safeEqual(auth.slice(7), config.apiToken)) throw new HttpError(401, 'Unauthorized');
+    if (req.method === 'GET' && path === '/api/android/apk') { streamAndroidApk(res); return; }
+    if (req.method === 'PUT' && path === '/api/android/release') {
+      const meta = await saveAndroidRelease(req, url.searchParams);
+      return send(res, 200, { ok: true, android: meta });
+    }
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const m = r.re.exec(path);

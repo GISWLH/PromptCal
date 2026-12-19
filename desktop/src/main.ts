@@ -10,7 +10,7 @@ import '@fontsource/instrument-serif/400.css';
 import '@fontsource/instrument-serif/400-italic.css';
 import { api, ApiError, inTauri, openUrl, type CalEvent, type Settings } from './api';
 import { t, lang } from './i18n';
-import { store, loadCached, refreshAll, mutate, calById, loadTodos } from './store';
+import { store, loadCached, refreshAll, mutate, calById, loadTodos, toggleTodo, hasPendingMutations } from './store';
 import { openEventEditor, openTodoEditor } from './editors';
 import { buildSidebar } from './sidebar';
 import { buildInbox } from './inbox';
@@ -240,6 +240,8 @@ function penCircle() {
 const CACHE_KEY = `cache.events.${TZ}`;
 let lastEvents: EventInput[] = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
 let mountIdx = 0;
+let seenCalEventKeys = new Set<string>();
+let lastTodoCheckPress = 0;
 
 const fc = new Calendar(calEl, {
   plugins: [dayGridPlugin, timeGridPlugin, listPlugin, multiMonthPlugin, interactionPlugin],
@@ -280,6 +282,7 @@ const fc = new Calendar(calEl, {
   datesSet: (arg) => {
     renderTitle(arg.view);
     mountIdx = 0;
+    seenCalEventKeys.clear();
     settle?.();
     settle = null;
   },
@@ -314,19 +317,39 @@ const fc = new Calendar(calEl, {
   eventContent: (arg) => {
     if (arg.event.extendedProps.kind !== 'todo') return true; // default rendering
     const td = arg.event.extendedProps.todo;
-    const box = h('span', { class: `todo-check ${td.done ? 'on' : ''}` }, td.done ? icon('check', 10) : null);
-    box.addEventListener('mousedown', (e) => e.stopPropagation());
+    const box = h('button', {
+      type: 'button',
+      class: `todo-check ${td.done ? 'on' : ''}`,
+      'aria-label': td.title,
+      'aria-pressed': String(!!td.done),
+    }, td.done ? icon('check', 10) : null);
+    const absorbDown = (e: Event) => {
+      lastTodoCheckPress = performance.now();
+      e.preventDefault(); // prevents <a class="fc-event" tabindex="0"> from stealing :focus on press in WebKit
+      e.stopPropagation(); // prevents FullCalendar PointerDragging from starting drag/click tracking
+    };
+    box.addEventListener('pointerdown', absorbDown);
+    box.addEventListener('mousedown', absorbDown);
+    box.addEventListener('touchstart', (e) => { lastTodoCheckPress = performance.now(); e.stopPropagation(); }, { passive: true });
     box.addEventListener('click', (e) => {
+      e.preventDefault();
       e.stopPropagation();
+      hideCard();
       if (!td.done) burstFrom(box, 12);
-      void mutate(() => api('PATCH', `/api/todos/${td.id}`, { done: !td.done }), 'todos');
+      void toggleTodo(td.id);
     });
     return { domNodes: [h('div', { class: 'todo-chip' }, box, h('span', { class: 'todo-chip-title' }, arg.event.title))] };
   },
   eventDidMount: (arg) => {
     const ev: CalEvent | undefined = arg.event.extendedProps.ev;
     if (ev) arg.el.style.setProperty('--ev', evColor(ev));
-    arg.el.style.setProperty('--d', `${Math.min(mountIdx++, 24) * 22}ms`);
+    const key = `${arg.event.id}|${arg.event.startStr}`;
+    if (seenCalEventKeys.has(key)) {
+      arg.el.classList.add('steady');
+    } else {
+      seenCalEventKeys.add(key);
+      arg.el.style.setProperty('--d', `${Math.min(mountIdx++, 24) * 22}ms`);
+    }
   },
   eventMouseEnter: (info) => showCard(info.el, info.event),
   eventMouseLeave: () => hideCard(),
@@ -340,6 +363,7 @@ const fc = new Calendar(calEl, {
   },
   eventClick: (info) => {
     info.jsEvent.preventDefault();
+    if ((info.jsEvent.target as Element | null)?.closest?.('.todo-check') || performance.now() - lastTodoCheckPress < 350) return;
     hideCard();
     const p = info.event.extendedProps;
     if (p.kind === 'todo') openTodoEditor(p.todo);
@@ -438,6 +462,7 @@ function setOnline(on: boolean, _err?: ApiError) {
 let version = 0;
 let followUpTimer: ReturnType<typeof setTimeout> | null = null;
 async function poll(force = false, poke = false) {
+  if (!force && hasPendingMutations()) return;
   try {
     const r = await api<{ version: number; google?: GooglePoll }>('GET', poke ? '/api/version?poke=1' : '/api/version');
     if (!store.online) store.online = true;

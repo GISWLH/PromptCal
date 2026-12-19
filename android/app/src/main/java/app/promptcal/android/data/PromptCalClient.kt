@@ -9,8 +9,11 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.net.URLEncoder
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
@@ -294,4 +297,61 @@ class PromptCalClient(initialConfig: ConnConfig) {
 
     suspend fun pollAgentJob(jobId: String): AgentJobStatus =
         AgentJobStatus.fromJson(reqObj("GET", "/api/agent/jobs/${enc(jobId)}"))
+
+    suspend fun downloadAndroidApk(
+        destFile: File,
+        expectedSha256: String,
+        onProgress: (Float) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val cfg = config
+        if (!cfg.isConfigured) throw ApiException(0, "尚未配置服务器连接")
+        val url = cfg.serverUrl.trimEnd('/') + "/api/android/apk"
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer ${cfg.token}")
+            .get()
+            .build()
+        val tmp = File(destFile.parentFile, destFile.name + ".part")
+        if (tmp.exists()) tmp.delete()
+        client().newCall(req).execute().use { res ->
+            if (!res.isSuccessful) {
+                throw ApiException(res.code, "下载更新失败 (HTTP ${res.code})")
+            }
+            val body = res.body ?: throw ApiException(502, "服务器未返回 APK 内容")
+            val total = body.contentLength()
+            val digest = MessageDigest.getInstance("SHA-256")
+            var readSoFar = 0L
+            var lastReported = -1f
+            FileOutputStream(tmp).use { fos ->
+                body.byteStream().use { input ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        fos.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        readSoFar += n
+                        if (total > 0) {
+                            val p = (readSoFar.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            if (p - lastReported >= 0.02f || p >= 1f) {
+                                lastReported = p
+                                onProgress(p)
+                            }
+                        }
+                    }
+                }
+            }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (expectedSha256.isNotBlank() && actualSha != expectedSha256.lowercase()) {
+                tmp.delete()
+                throw ApiException(500, "APK 校验失败 (SHA-256 mismatch)")
+            }
+            if (destFile.exists()) destFile.delete()
+            if (!tmp.renameTo(destFile)) {
+                tmp.copyTo(destFile, overwrite = true)
+                tmp.delete()
+            }
+            destFile
+        }
+    }
 }

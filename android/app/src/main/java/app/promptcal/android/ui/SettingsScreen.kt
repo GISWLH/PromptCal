@@ -41,10 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.promptcal.android.BuildConfig
 import app.promptcal.android.data.AppState
 import app.promptcal.android.data.ConnConfig
 import app.promptcal.android.data.DateHelpers
@@ -57,6 +59,7 @@ import org.json.JSONObject
 fun SettingsScreen(state: AppState) {
     val c = PcTheme.colors
     val zh = state.isZh
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val zone = remember(state.settings.timezone) { DateHelpers.zoneOrDefault(state.settings.timezone) }
 
@@ -349,7 +352,45 @@ fun SettingsScreen(state: AppState) {
                 }
             }
 
-            // 4. Skills (Link Reading)
+            // 4. App Version & OTA Update
+            item {
+                RisoSectionCard(title = if (zh) "应用版本与更新" else "App Update") {
+                    Text(
+                        text = "PromptCal Android v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.text,
+                    )
+                    val rel = state.availableUpdate
+                    if (rel != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = (if (zh) "发现新版本：v${rel.versionName}" else "Available: v${rel.versionName}") +
+                                (if (rel.notes.isNotBlank()) " — ${rel.notes}" else ""),
+                            fontSize = 12.sp,
+                            color = c.ok,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RisoActionBtn(if (zh) "检查更新" else "Check") { state.checkAndroidUpdateNow() }
+                        if (rel != null) {
+                            RisoActionBtn(
+                                label = when {
+                                    state.otaDownloading -> "${(state.otaProgress * 100).toInt()}%"
+                                    state.readyApkCode == rel.versionCode && state.readyApkFile?.exists() == true ->
+                                        if (zh) "立即安装" else "Install"
+                                    else -> if (zh) "一键更新" else "Update"
+                                },
+                                primary = true,
+                                enabled = !state.otaDownloading,
+                            ) { state.triggerOtaInstall(ctx) }
+                        }
+                    }
+                }
+            }
+
+            // 5. Skills (Link Reading)
             item {
                 RisoSectionCard(title = if (zh) "技能 · 链接阅读" else "Skills") {
                     val sk = state.skillsState

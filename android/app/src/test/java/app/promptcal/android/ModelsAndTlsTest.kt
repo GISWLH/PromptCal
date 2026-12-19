@@ -10,6 +10,7 @@ import app.promptcal.android.data.InboxItem
 import app.promptcal.android.data.PinnedTls
 import app.promptcal.android.data.TextParsers
 import app.promptcal.android.data.TodoItem
+import app.promptcal.android.data.VersionResponse
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -146,5 +147,35 @@ class ModelsAndTlsTest {
         assertEquals("Add this", decoded.content)
         assertEquals(listOf("data:image/jpeg;base64,AAAA"), decoded.thumbs)
         assertEquals("Added", decoded.actions[0].summary)
+    }
+
+    @Test
+    fun parseVersionResponseWithAndWithoutAndroidOta() {
+        val withOta = VersionResponse.fromJson(
+            JSONObject(
+                """
+                {
+                  "version": 12345,
+                  "google": {"connected": true, "syncing": false},
+                  "android": {
+                    "versionCode": 9,
+                    "versionName": "0.7.2",
+                    "size": 11500000,
+                    "sha256": "ABCDEF",
+                    "notes": "Bug fixes"
+                  }
+                }
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(12345L, withOta.version)
+        assertEquals(9, withOta.android?.versionCode)
+        assertEquals("0.7.2", withOta.android?.versionName)
+        assertEquals("abcdef", withOta.android?.sha256)
+
+        val withoutOta = VersionResponse.fromJson(
+            JSONObject("""{"version": 12346, "google": {"connected": false}, "android": null}"""),
+        )
+        assertNull(withoutOta.android)
     }
 }
