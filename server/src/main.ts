@@ -8,7 +8,7 @@ import {
   googleConnected, listCalendars, listEvents, listTodos, setSyncHook, todoJson, updateCalendar, updateEvent, updateTodo, userTz,
 } from './events.ts';
 import { buildAuthUrl, disconnect, exchangeCode, getCreds } from './google.ts';
-import { refreshCalendarList, runSync, scheduleSync, startSyncLoop } from './sync.ts';
+import { pokeSync, refreshCalendarList, runSync, scheduleSync, startSyncLoop, syncState } from './sync.ts';
 import { agentChat, callLlm, getLlm, type Step } from './agent.ts';
 import { randomUUID } from 'node:crypto';
 import { buildIcs } from './ics.ts';
@@ -26,7 +26,10 @@ function route(method: string, path: string, h: Handler) {
 }
 
 // ----- meta -----
-route('GET', '/api/version', () => ({ version: getVersion() }));
+route('GET', '/api/version', ({ query }) => {
+  if (query.get('poke') === '1') pokeSync(30);
+  return { version: getVersion(), google: syncState() };
+});
 
 route('GET', '/api/settings', () => {
   const llm = getLlm();

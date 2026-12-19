@@ -28,7 +28,7 @@ export const config = {
   tlsKey: env.TLS_KEY || '',
   icsSecret: env.ICS_SECRET || '',
   defaultTz: env.APP_TZ || 'Asia/Shanghai',
-  syncIntervalSec: Number(env.SYNC_INTERVAL_SEC || 120),
+  syncIntervalSec: Number(env.SYNC_INTERVAL_SEC || 60),
   // Optional bootstrap values; the settings API stores the runtime values in the DB.
   llmBaseUrl: env.LLM_BASE_URL || '',
   llmApiKey: env.LLM_API_KEY || '',

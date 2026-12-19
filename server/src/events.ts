@@ -283,7 +283,8 @@ export function deleteEvent(id: string, scope: 'single' | 'series' = 'single'): 
 
 export interface TodoRow {
   id: string; title: string; notes: string; due: string | null; due_all_day: number; done: number;
-  priority: number; sort: number; created_at: string; updated_at: string; completed_at: string | null;
+  priority: number; sort: number; google_id: string | null; etag: string | null; remote_updated: string | null;
+  dirty: number; created_at: string; updated_at: string; completed_at: string | null;
 }
 
 export interface TodoInput { title?: string; notes?: string; due?: string | null; done?: boolean; priority?: number; sort?: number }
@@ -291,7 +292,7 @@ export interface TodoInput { title?: string; notes?: string; due?: string | null
 export function todoJson(t: TodoRow) {
   return {
     id: t.id, title: t.title, notes: t.notes, due: t.due, dueAllDay: !!t.due_all_day, done: !!t.done,
-    priority: t.priority, sort: t.sort, completedAt: t.completed_at, updatedAt: t.updated_at,
+    priority: t.priority, sort: t.sort, googleId: t.google_id, completedAt: t.completed_at, updatedAt: t.updated_at,
   };
 }
 
@@ -316,15 +317,21 @@ function normDue(due: string | null | undefined, tz: string): { due: string | nu
   return { due: parseDateTime(due, tz).toISOString(), allDay: 0 };
 }
 
+const todoSyncLinked = () => {
+  const def = defaultCalendar();
+  return !!def && isLinked(def) && !def.readonly;
+};
+
 export function createTodo(p: TodoInput): TodoRow {
   if (!p.title?.trim()) throw new HttpError(400, 'title is required');
   const t = nowIso();
   const id = uid();
   const d = normDue(p.due, userTz());
   const maxSort = (db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM todos').get() as any).m as number;
-  db.prepare(`INSERT INTO todos (id, title, notes, due, due_all_day, done, priority, sort, created_at, updated_at, completed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    id, p.title.trim(), p.notes || '', d.due, d.allDay, p.done ? 1 : 0, p.priority ?? 0, p.sort ?? maxSort + 1, t, t, p.done ? t : null,
+  const dirty = d.due && todoSyncLinked() ? 1 : 0;
+  db.prepare(`INSERT INTO todos (id, title, notes, due, due_all_day, done, priority, sort, dirty, created_at, updated_at, completed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    id, p.title.trim(), p.notes || '', d.due, d.allDay, p.done ? 1 : 0, p.priority ?? 0, p.sort ?? maxSort + 1, dirty, t, t, p.done ? t : null,
   );
   changed();
   return getTodo(id);
@@ -335,17 +342,42 @@ export function updateTodo(id: string, p: TodoInput): TodoRow {
   const t = nowIso();
   const d = p.due !== undefined ? normDue(p.due, userTz()) : { due: cur.due, allDay: cur.due_all_day };
   const done = p.done === undefined ? cur.done : p.done ? 1 : 0;
-  db.prepare(`UPDATE todos SET title = ?, notes = ?, due = ?, due_all_day = ?, done = ?, priority = ?, sort = ?, updated_at = ?,
-    completed_at = ? WHERE id = ?`).run(
-    p.title?.trim() || cur.title, p.notes ?? cur.notes, d.due, d.allDay, done, p.priority ?? cur.priority, p.sort ?? cur.sort, t,
-    done ? (cur.completed_at || t) : null, id,
-  );
+  const def = defaultCalendar();
+  tx(() => {
+    let googleId = cur.google_id;
+    let etag = cur.etag;
+    let remoteUpdated = cur.remote_updated;
+    let dirty = d.due && todoSyncLinked() ? 1 : 0;
+    if (cur.google_id && !d.due) {
+      // Clearing the due date removes the calendar event from Google while keeping the undated todo locally.
+      if (def?.google_id) {
+        db.prepare('INSERT INTO pending_deletes (google_calendar_id, google_event_id, created_at) VALUES (?, ?, ?)')
+          .run(def.google_id, cur.google_id, t);
+      }
+      googleId = null;
+      etag = null;
+      remoteUpdated = null;
+      dirty = 0;
+    }
+    db.prepare(`UPDATE todos SET title = ?, notes = ?, due = ?, due_all_day = ?, done = ?, priority = ?, sort = ?,
+      google_id = ?, etag = ?, remote_updated = ?, dirty = ?, updated_at = ?, completed_at = ? WHERE id = ?`).run(
+      p.title?.trim() || cur.title, p.notes ?? cur.notes, d.due, d.allDay, done, p.priority ?? cur.priority, p.sort ?? cur.sort,
+      googleId, etag, remoteUpdated, dirty, t, done ? (cur.completed_at || t) : null, id,
+    );
+  });
   changed();
   return getTodo(id);
 }
 
 export function deleteTodo(id: string) {
-  getTodo(id);
-  db.prepare('DELETE FROM todos WHERE id = ?').run(id);
+  const cur = getTodo(id);
+  const def = defaultCalendar();
+  tx(() => {
+    if (cur.google_id && def?.google_id) {
+      db.prepare('INSERT INTO pending_deletes (google_calendar_id, google_event_id, created_at) VALUES (?, ?, ?)')
+        .run(def.google_id, cur.google_id, nowIso());
+    }
+    db.prepare('DELETE FROM todos WHERE id = ?').run(id);
+  });
   changed();
 }

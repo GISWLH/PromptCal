@@ -1,11 +1,11 @@
-// Two-way Google Calendar sync.
+// Two-way Google Calendar sync (events + dated to-dos on the primary calendar).
 // Pull: incremental via syncToken (singleEvents=true so instances are concrete rows).
 // Push: rows with dirty=1 are inserted/patched; pending_deletes are deleted remotely.
 // Conflicts: when a row is dirty locally and also changed remotely, the newer timestamp wins.
 import { db, getSetting, setSetting, bumpVersion } from './db.ts';
-import { type CalendarRow, type EventRow, googleConnected, listCalendars, userTz } from './events.ts';
+import { type CalendarRow, type EventRow, type TodoRow, googleConnected, listCalendars, userTz } from './events.ts';
 import { gapi, GoogleApiError } from './google.ts';
-import { nowIso, uid } from './util.ts';
+import { addDaysToDateStr, nowIso, uid } from './util.ts';
 
 let running: Promise<void> | null = null;
 let rerun = false;
@@ -32,6 +32,27 @@ export function runSync(): Promise<void> {
   return running;
 }
 
+/** Non-blocking background sync trigger used when a client regains focus and last sync is stale. */
+export function pokeSync(staleSec = 30): boolean {
+  if (!googleConnected()) return false;
+  if (running) return true;
+  const g = getSetting<any>('google_status', {});
+  const last = Math.max(g.lastSync ? Date.parse(g.lastSync) : 0, g.lastAttempt ? Date.parse(g.lastAttempt) : 0);
+  if (Date.now() - last < staleSec * 1000) return false;
+  void runSync();
+  return true;
+}
+
+export function syncState() {
+  const g = getSetting<any>('google_status', {});
+  return {
+    connected: googleConnected(),
+    syncing: !!running,
+    lastSync: g.lastSync || null,
+    lastError: g.lastError || null,
+  };
+}
+
 function setStatus(p: Record<string, unknown>) {
   setSetting('google_status', { ...getSetting<any>('google_status', {}), ...p });
 }
@@ -39,19 +60,54 @@ function setStatus(p: Record<string, unknown>) {
 async function syncOnce() {
   if (!googleConnected()) return;
   const started = nowIso();
+  const errors: string[] = [];
+  let changes = 0;
+  let pushed = new Set<string>();
+
   try {
     await refreshCalendarList();
-    const cals = listCalendars().filter((c) => c.google_id && c.sync_enabled);
-    let changes = 0;
-    for (const c of cals) changes += await pullCalendar(c);
-    const pushed = await push();
-    for (const c of cals) if (pushed.has(c.id)) changes += await pullCalendar(getCal(c.id));
-    setStatus({ lastSync: started, lastError: null });
-    if (changes || pushed.size) bumpVersion();
   } catch (e: any) {
-    console.error('[sync]', e?.message || e);
-    setStatus({ lastError: String(e?.message || e), lastAttempt: started });
+    const msg = String(e?.message || e);
+    console.error('[sync:list]', msg);
+    errors.push(msg);
   }
+
+  const cals = listCalendars().filter((c) => c.google_id && c.sync_enabled);
+  for (const c of cals) {
+    try {
+      changes += await pullCalendar(c);
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      console.error(`[sync:pull ${c.name}]`, msg);
+      errors.push(`${c.name}: ${msg}`);
+    }
+  }
+
+  try {
+    pushed = await push();
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    console.error('[sync:push]', msg);
+    errors.push(msg);
+  }
+
+  for (const c of cals) {
+    if (!pushed.has(c.id)) continue;
+    try {
+      changes += await pullCalendar(getCal(c.id));
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      console.error(`[sync:repull ${c.name}]`, msg);
+      errors.push(`${c.name}: ${msg}`);
+    }
+  }
+
+  if (errors.length) {
+    setStatus({ lastError: errors.join('; '), lastAttempt: started });
+  } else {
+    setStatus({ lastSync: started, lastError: null });
+  }
+  if (changes || pushed.size) bumpVersion();
 }
 
 const getCal = (id: string) => db.prepare('SELECT * FROM calendars WHERE id = ?').get(id) as unknown as CalendarRow;
@@ -59,7 +115,6 @@ const getCal = (id: string) => db.prepare('SELECT * FROM calendars WHERE id = ?'
 let lastListRefresh = 0;
 export async function refreshCalendarList(force = false) {
   if (!force && Date.now() - lastListRefresh < 10 * 60000) return;
-  lastListRefresh = Date.now();
   const items: any[] = [];
   let pageToken: string | undefined;
   do {
@@ -67,15 +122,17 @@ export async function refreshCalendarList(force = false) {
     items.push(...(r.items || []));
     pageToken = r.nextPageToken;
   } while (pageToken);
+  lastListRefresh = Date.now();
 
   const t = nowIso();
   const primary = items.find((i) => i.primary);
   // On first connection link the local default calendar to the Google primary calendar,
-  // and queue all its existing events for upload.
+  // and queue all its existing events and dated to-dos for upload.
   const def = db.prepare('SELECT * FROM calendars WHERE is_default = 1').get() as unknown as CalendarRow;
   if (primary && !def.google_id && !db.prepare('SELECT 1 FROM calendars WHERE google_id = ?').get(primary.id)) {
     db.prepare('UPDATE calendars SET google_id = ?, sync_token = NULL, updated_at = ? WHERE id = ?').run(primary.id, t, def.id);
     db.prepare('UPDATE events SET dirty = 1 WHERE calendar_id = ? AND google_id IS NULL').run(def.id);
+    db.prepare('UPDATE todos SET dirty = 1 WHERE due IS NOT NULL AND google_id IS NULL').run();
   }
   for (const it of items) {
     const ro = !['owner', 'writer'].includes(it.accessRole) ? 1 : 0;
@@ -89,6 +146,38 @@ export async function refreshCalendarList(force = false) {
       );
     }
   }
+}
+
+const TODO_DONE_RE = /^(?:[☑✅✓✔]|\[[xX]\])\s*/;
+const TODO_OPEN_RE = /^(?:☐|\[\s*\])\s*/;
+
+function formatTodoSummary(title: string, done: number): string {
+  return `${done ? '☑' : '☐'} ${title}`;
+}
+
+function parseTodoSummary(summary: string, prevDone: number): { title: string; done: number } {
+  const raw = (summary || '').trim();
+  if (TODO_DONE_RE.test(raw)) return { title: raw.replace(TODO_DONE_RE, '').trim() || '(untitled)', done: 1 };
+  if (TODO_OPEN_RE.test(raw)) return { title: raw.replace(TODO_OPEN_RE, '').trim() || '(untitled)', done: 0 };
+  return { title: raw || '(untitled)', done: prevDone };
+}
+
+function todoToRemote(td: TodoRow, tz: string) {
+  const allDay = !!td.due_all_day;
+  const start = allDay
+    ? { date: td.due!, dateTime: null, timeZone: null }
+    : { dateTime: td.due!, date: null, timeZone: tz };
+  const end = allDay
+    ? { date: addDaysToDateStr(td.due!, 1), dateTime: null, timeZone: null }
+    : { dateTime: new Date(Date.parse(td.due!) + 30 * 60000).toISOString(), date: null, timeZone: tz };
+  return {
+    summary: formatTodoSummary(td.title, td.done),
+    description: td.notes || '',
+    start,
+    end,
+    transparency: 'transparent',
+    extendedProperties: { private: { promptcalKind: 'todo', promptcalTodoId: td.id } },
+  };
 }
 
 function remoteToLocal(r: any) {
@@ -133,11 +222,60 @@ async function pullCalendar(cal: CalendarRow): Promise<number> {
     throw e;
   }
 
+  const pendingDel = new Set(
+    (db.prepare('SELECT google_event_id FROM pending_deletes WHERE google_calendar_id = ?').all(cal.google_id!) as any[])
+      .map((x) => x.google_event_id),
+  );
+
   const t = nowIso();
   db.exec('BEGIN');
   try {
     for (const r of items) {
       seen.add(r.id);
+      if (pendingDel.has(r.id)) continue;
+
+      // PromptCal to-dos synced as Google Calendar events on the primary calendar.
+      const priv = r.extendedProperties?.private;
+      const isTodoMeta = priv?.promptcalKind === 'todo' || !!priv?.promptcalTodoId;
+      const byGid = db.prepare('SELECT * FROM todos WHERE google_id = ?').get(r.id) as TodoRow | undefined;
+      const localTodo = byGid || (r.status !== 'cancelled' && priv?.promptcalTodoId
+        ? db.prepare('SELECT * FROM todos WHERE id = ?').get(priv.promptcalTodoId) as TodoRow | undefined
+        : undefined);
+
+      if (localTodo || (cal.is_default && isTodoMeta)) {
+        if (r.status === 'cancelled') {
+          if (byGid && !(byGid.dirty && r.updated && byGid.updated_at > r.updated)) {
+            db.prepare('DELETE FROM todos WHERE id = ?').run(byGid.id);
+            changes++;
+          }
+          continue;
+        }
+        if (!r.start) continue;
+        const allDay = !!r.start.date;
+        const due = allDay ? r.start.date : new Date(r.start.dateTime).toISOString();
+        const etag = r.etag || null;
+        const remoteUpdated = r.updated || null;
+        const notes = r.description || '';
+        if (localTodo) {
+          if (localTodo.etag && localTodo.etag === etag) continue;
+          if (localTodo.dirty && remoteUpdated && localTodo.updated_at > remoteUpdated) continue;
+          const parsed = parseTodoSummary(r.summary || '', localTodo.done);
+          const completedAt = parsed.done ? (localTodo.completed_at || t) : null;
+          db.prepare(`UPDATE todos SET title = ?, notes = ?, due = ?, due_all_day = ?, done = ?, completed_at = ?,
+            google_id = ?, etag = ?, remote_updated = ?, dirty = 0, updated_at = ? WHERE id = ?`).run(
+            parsed.title, notes, due, allDay ? 1 : 0, parsed.done, completedAt, r.id, etag, remoteUpdated, t, localTodo.id);
+        } else {
+          const parsed = parseTodoSummary(r.summary || '', 0);
+          const newId = priv?.promptcalTodoId || uid();
+          const maxSort = (db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM todos').get() as any).m as number;
+          db.prepare(`INSERT INTO todos (id, title, notes, due, due_all_day, done, priority, sort, google_id, etag, remote_updated, dirty, created_at, updated_at, completed_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?)`).run(
+            newId, parsed.title, notes, due, allDay ? 1 : 0, parsed.done, maxSort + 1, r.id, etag, remoteUpdated, t, t, parsed.done ? t : null);
+        }
+        changes++;
+        continue;
+      }
+
       const local = db.prepare('SELECT * FROM events WHERE calendar_id = ? AND google_id = ?').get(cal.id, r.id) as EventRow | undefined;
       if (r.status === 'cancelled') {
         if (local) { db.prepare('DELETE FROM events WHERE id = ?').run(local.id); changes++; }
@@ -167,6 +305,16 @@ async function pullCalendar(cal: CalendarRow): Promise<number> {
         if (!seen.has(row.google_id)) {
           const e = db.prepare('SELECT end FROM events WHERE id = ?').get(row.id) as any;
           if (e.end >= cutoff) { db.prepare('DELETE FROM events WHERE id = ?').run(row.id); changes++; }
+        }
+      }
+      if (cal.is_default) {
+        const trows = db.prepare('SELECT id, google_id, due FROM todos WHERE google_id IS NOT NULL AND dirty = 0').all() as any[];
+        const cutoffDate = cutoff.slice(0, 10);
+        for (const tr of trows) {
+          if (!seen.has(tr.google_id) && tr.due && tr.due >= cutoffDate) {
+            db.prepare('DELETE FROM todos WHERE id = ?').run(tr.id);
+            changes++;
+          }
         }
       }
     }
@@ -211,7 +359,7 @@ async function push(): Promise<Set<string>> {
     db.prepare('DELETE FROM pending_deletes WHERE id = ?').run(d.id);
     if (cal) touched.add(cal.id);
   }
-  // 2. Inserts and updates.
+  // 2. Event inserts and updates.
   const rows = db.prepare(`SELECT e.* FROM events e JOIN calendars c ON c.id = e.calendar_id
     WHERE e.dirty = 1 AND c.google_id IS NOT NULL AND c.sync_enabled = 1 AND c.readonly = 0`).all() as unknown as EventRow[];
   for (const e of rows) {
@@ -236,6 +384,28 @@ async function push(): Promise<Set<string>> {
         .run(r.id, r.etag, r.updated, e.updated_at, e.id);
     }
     touched.add(cal.id);
+  }
+  // 3. Dated to-dos synced to the primary calendar.
+  const def = db.prepare('SELECT * FROM calendars WHERE is_default = 1').get() as CalendarRow | undefined;
+  if (def && def.google_id && def.sync_enabled && !def.readonly) {
+    const todoRows = db.prepare('SELECT * FROM todos WHERE due IS NOT NULL AND (dirty = 1 OR google_id IS NULL)').all() as unknown as TodoRow[];
+    const base = `/calendars/${encodeURIComponent(def.google_id)}/events`;
+    for (const td of todoRows) {
+      let r: any;
+      if (td.google_id) {
+        try {
+          r = await gapi('PATCH', `${base}/${encodeURIComponent(td.google_id)}`, todoToRemote(td, tz));
+        } catch (err) {
+          if (!(err instanceof GoogleApiError && [404, 410].includes(err.status))) throw err;
+          r = await gapi('POST', base, todoToRemote(td, tz));
+        }
+      } else {
+        r = await gapi('POST', base, todoToRemote(td, tz));
+      }
+      db.prepare('UPDATE todos SET google_id = ?, etag = ?, remote_updated = ?, dirty = CASE WHEN updated_at = ? THEN 0 ELSE 1 END WHERE id = ?')
+        .run(r.id, r.etag, r.updated, td.updated_at, td.id);
+      touched.add(def.id);
+    }
   }
   return touched;
 }

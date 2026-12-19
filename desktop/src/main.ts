@@ -41,7 +41,24 @@ let focusMode = false;
 const titleEl = h('div', { class: 'title', 'data-tauri-drag-region': true });
 const segInk = h('i', { class: 'seg-ink' });
 const viewBtns = h('div', { class: 'seg' });
-const syncDot = h('span', { class: 'sync-dot' });
+const syncDot = h('button', {
+  type: 'button',
+  class: 'sync-dot',
+  onclick: async () => {
+    if (!store.online) { void openSettings('connection'); return; }
+    if (!lastGoogle?.connected || lastGoogle.lastError) { void openSettings('google'); return; }
+    updateSyncDot({ ...lastGoogle, syncing: true });
+    try {
+      const r = await api<{ lastSync: string | null }>('POST', '/api/sync');
+      updateSyncDot({ ...lastGoogle, syncing: false, lastSync: r.lastSync, lastError: null });
+      await refreshAll();
+      toast(`✓ Google ${t.sync}`);
+    } catch (e) {
+      updateSyncDot({ ...lastGoogle, syncing: false, lastError: e instanceof ApiError ? e.message : String(e) });
+      toast(e instanceof ApiError ? e.message : String(e), 'error', 6000);
+    }
+  },
+});
 
 const win = inTauri ? getCurrentWindow() : null;
 const header = h('header', { class: 'topbar', 'data-tauri-drag-region': true },
@@ -379,19 +396,50 @@ setCommands(() => [
 ]);
 
 // ---------- connectivity & refresh ----------
+type GooglePoll = { connected: boolean; syncing: boolean; lastSync: string | null; lastError: string | null };
+let lastGoogle: GooglePoll | null = null;
+function updateSyncDot(g?: GooglePoll | null) {
+  if (g !== undefined) lastGoogle = g;
+  if (!store.online) {
+    syncDot.className = 'sync-dot off';
+    syncDot.title = t.offline;
+    return;
+  }
+  if (lastGoogle?.lastError) {
+    syncDot.className = 'sync-dot on warn';
+    syncDot.title = `Google: ${lastGoogle.lastError}`;
+  } else if (lastGoogle?.syncing) {
+    syncDot.className = 'sync-dot on syncing';
+    syncDot.title = `Google: ${t.sync}…`;
+  } else if (lastGoogle?.connected) {
+    syncDot.className = 'sync-dot on';
+    syncDot.title = lastGoogle.lastSync
+      ? `Google · ${t.lastSync} ${new Date(lastGoogle.lastSync).toLocaleTimeString()}`
+      : `Google · ${t.connected}`;
+  } else {
+    syncDot.className = 'sync-dot on';
+    syncDot.title = t.connected;
+  }
+}
+
 function setOnline(on: boolean, _err?: ApiError) {
   store.online = on;
-  syncDot.className = `sync-dot ${on ? 'on' : 'off'}`;
+  updateSyncDot();
 }
 
 let version = 0;
-async function poll(force = false) {
+let followUpTimer: ReturnType<typeof setTimeout> | null = null;
+async function poll(force = false, poke = false) {
   try {
-    const r = await api<{ version: number }>('GET', '/api/version');
-    if (!store.online) setOnline(true);
+    const r = await api<{ version: number; google?: GooglePoll }>('GET', poke ? '/api/version?poke=1' : '/api/version');
+    if (!store.online) store.online = true;
+    updateSyncDot(r.google ?? null);
     if (force || r.version !== version) {
       version = r.version;
       await refreshAll();
+    }
+    if (r.google?.syncing && !followUpTimer) {
+      followUpTimer = setTimeout(() => { followUpTimer = null; void poll(false, false); }, 3000);
     }
   } catch (e) {
     if (e instanceof ApiError && e.kind !== 'http') setOnline(false, e);
@@ -406,7 +454,8 @@ async function boot() {
     // The app runs in a fixed timezone (default UTC+8), not the computer's; keep the server in step.
     const s = await api<Settings>('GET', '/api/settings');
     if (s.timezone !== TZ) await api('PUT', '/api/settings', { timezone: TZ });
-    if (s.google.lastError) syncDot.classList.add('warn');
+    updateSyncDot({ connected: s.google.connected, syncing: false, lastSync: s.google.lastSync, lastError: s.google.lastError });
+    void poll(false, true);
   } catch (e) {
     if (e instanceof ApiError) {
       setOnline(false, e);
@@ -414,7 +463,7 @@ async function boot() {
     } else toast(String(e), 'error');
   }
   setInterval(() => void poll(), 20000);
-  window.addEventListener('focus', () => void poll());
+  window.addEventListener('focus', () => void poll(false, true));
   startObsidianSync();
   // Roll the calendar over at midnight.
   setInterval(() => { if (document.visibilityState === 'visible') void loadTodos().catch(() => {}); }, 10 * 60000);

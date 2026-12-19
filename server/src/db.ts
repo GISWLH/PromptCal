@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS todos (
   done INTEGER NOT NULL DEFAULT 0,
   priority INTEGER NOT NULL DEFAULT 0,
   sort REAL NOT NULL DEFAULT 0,
+  google_id TEXT,
+  etag TEXT,
+  remote_updated TEXT,
+  dirty INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT
@@ -76,6 +80,15 @@ CREATE TABLE IF NOT EXISTS oauth_states (
   created_at TEXT NOT NULL
 );
 `);
+
+// In-place migration for existing databases: Google Calendar two-way sync columns on todos.
+const todoCols = new Set((db.prepare('PRAGMA table_info(todos)').all() as any[]).map((c) => c.name));
+if (!todoCols.has('google_id')) db.exec('ALTER TABLE todos ADD COLUMN google_id TEXT');
+if (!todoCols.has('etag')) db.exec('ALTER TABLE todos ADD COLUMN etag TEXT');
+if (!todoCols.has('remote_updated')) db.exec('ALTER TABLE todos ADD COLUMN remote_updated TEXT');
+if (!todoCols.has('dirty')) db.exec('ALTER TABLE todos ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS todos_google ON todos(google_id)');
+db.exec('CREATE INDEX IF NOT EXISTS todos_dirty ON todos(dirty)');
 
 // Make sure a default local calendar exists.
 if (!db.prepare('SELECT id FROM calendars WHERE is_default = 1').get()) {

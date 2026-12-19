@@ -8,7 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 // ---------- mock Google ----------
-interface GEvent { id: string; status: string; summary: string; start: any; end: any; etag: string; updated: string; seq: number; recurringEventId?: string; recurrence?: string[] }
+interface GEvent {
+  id: string; status: string; summary: string; description?: string; start: any; end: any;
+  etag: string; updated: string; seq: number; recurringEventId?: string; recurrence?: string[];
+  transparency?: string; extendedProperties?: { private?: Record<string, string> };
+}
 const store = new Map<string, GEvent>();
 let seq = 0;
 let nextId = 1;
@@ -48,7 +52,11 @@ const mock = http.createServer(async (req, res) => {
     return json(200, { items, nextSyncToken: String(seq) });
   }
   if (req.method === 'POST') {
-    const e = touch({ id: `g${nextId++}`, status: 'confirmed', summary: body.summary, start: body.start, end: body.end, recurrence: body.recurrence } as GEvent);
+    const e = touch({
+      id: `g${nextId++}`, status: 'confirmed', summary: body.summary, description: body.description,
+      start: body.start, end: body.end, recurrence: body.recurrence, transparency: body.transparency,
+      extendedProperties: body.extendedProperties,
+    } as GEvent);
     store.set(e.id, e);
     if (body.recurrence) expandMaster(e);
     return json(200, e);
@@ -56,7 +64,14 @@ const mock = http.createServer(async (req, res) => {
   const e = store.get(id!);
   if (!e || e.status === 'cancelled') return json(404, { error: { message: 'gone' } });
   if (req.method === 'PATCH') {
-    Object.assign(e, { summary: body.summary ?? e.summary, start: body.start ?? e.start, end: body.end ?? e.end });
+    Object.assign(e, {
+      summary: body.summary ?? e.summary,
+      description: body.description ?? e.description,
+      start: body.start ?? e.start,
+      end: body.end ?? e.end,
+      transparency: body.transparency ?? e.transparency,
+      extendedProperties: body.extendedProperties ?? e.extendedProperties,
+    });
     touch(e);
     return json(200, e);
   }
@@ -186,6 +201,84 @@ test('two-way sync', async (t) => {
     await runSync();
     const r = remoteByTitle('Holiday')[0];
     assert.deepEqual([r.start.date, r.end.date], ['2026-12-25', '2026-12-26']);
+  });
+
+  await t.test('dated to-dos sync two-way with primary calendar without duplicating into events', async () => {
+    const dated = ev.createTodo({ title: 'Patent draft', due: '2026-12-22', notes: 'Check claims' });
+    const undated = ev.createTodo({ title: 'Someday idea' });
+    await runSync();
+
+    // Dated todo pushed with checkbox prefix and extendedProperties; undated stays local.
+    const remoteTodo = remoteByTitle('☐ Patent draft')[0];
+    assert.ok(remoteTodo, 'dated todo pushed to Google Calendar');
+    assert.deepEqual([remoteTodo.start.date, remoteTodo.end.date], ['2026-12-22', '2026-12-23']);
+    assert.equal(remoteTodo.transparency, 'transparent');
+    assert.equal(remoteTodo.extendedProperties?.private?.promptcalKind, 'todo');
+    assert.equal(remoteByTitle('☐ Someday idea').length, 0, 'undated todo not pushed');
+
+    const localRow = ev.getTodo(dated.id);
+    assert.equal(localRow.google_id, remoteTodo.id);
+    assert.equal(localRow.dirty, 0);
+    assert.equal(ev.getTodo(undated.id).google_id, null);
+
+    // Must NOT appear as a duplicate in events table.
+    assert.equal(localByTitle('☐ Patent draft').length, 0);
+    assert.equal(localByTitle('Patent draft').length, 0);
+
+    // Completing locally updates Google summary to ☑.
+    ev.updateTodo(dated.id, { done: true });
+    await runSync();
+    assert.equal(store.get(remoteTodo.id)!.summary, '☑ Patent draft');
+
+    // Editing remotely on Google Calendar (reschedule + reopen + rename) pulls back into todos.
+    const g = store.get(remoteTodo.id)!;
+    g.summary = '☐ Patent final';
+    g.description = 'Updated notes';
+    g.start = { date: '2026-12-24' };
+    g.end = { date: '2026-12-25' };
+    touch(g);
+    await runSync();
+
+    const pulled = ev.getTodo(dated.id);
+    assert.equal(pulled.title, 'Patent final');
+    assert.equal(pulled.notes, 'Updated notes');
+    assert.equal(pulled.due, '2026-12-24');
+    assert.equal(pulled.done, 0);
+    assert.equal(localByTitle('☐ Patent final').length, 0);
+
+    // Clearing due date removes the Google Calendar event while keeping the todo locally.
+    ev.updateTodo(dated.id, { due: null });
+    await runSync();
+    assert.equal(store.get(remoteTodo.id)!.status, 'cancelled');
+    assert.equal(ev.getTodo(dated.id).due, null);
+    assert.equal(ev.getTodo(dated.id).google_id, null);
+  });
+
+  await t.test('to-do delete propagates both ways and survives full-sync before push', async () => {
+    // 1. Remote delete (Google strips extendedProperties on cancelled payloads).
+    const td1 = ev.createTodo({ title: 'Dentist', due: '2026-12-21T10:00:00Z' });
+    await runSync();
+    const gid1 = ev.getTodo(td1.id).google_id!;
+    assert.ok(gid1);
+    const g1 = store.get(gid1)!;
+    assert.equal(g1.start.dateTime, '2026-12-21T10:00:00.000Z');
+    assert.equal(g1.end.dateTime, '2026-12-21T10:30:00.000Z');
+
+    g1.status = 'cancelled';
+    delete g1.extendedProperties;
+    touch(g1);
+    await runSync();
+    assert.equal(db.prepare('SELECT 1 FROM todos WHERE id = ?').get(td1.id), undefined);
+
+    // 2. Local delete followed by forced full sync (sync_token cleared) must not resurrect the todo.
+    const td2 = ev.createTodo({ title: 'Accounting', due: '2026-12-18' });
+    await runSync();
+    const gid2 = ev.getTodo(td2.id).google_id!;
+    ev.deleteTodo(td2.id);
+    db.prepare('UPDATE calendars SET sync_token = NULL WHERE is_default = 1').run();
+    await runSync();
+    assert.equal(db.prepare('SELECT 1 FROM todos WHERE id = ?').get(td2.id), undefined);
+    assert.equal(store.get(gid2)!.status, 'cancelled');
   });
 });
 
