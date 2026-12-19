@@ -65,7 +65,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Receives system ACTION_SEND (text/plain, image/*) and ACTION_SEND_MULTIPLE (image/*) shares
+ * Receives system ACTION_SEND (text/plain, images) and ACTION_SEND_MULTIPLE (images) shares
  * from WeChat, Zhihu, Xiaohongshu, X, Photos, Screenshots, Chrome, etc.
  * Supports one-tap Inbox capture + auto-summarization AND AI multimodal schedule/to-do/Inbox extraction.
  */
