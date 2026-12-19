@@ -11,3 +11,7 @@ deploy-out/
 docs/brand/fonts/
 docs/brand/out/
 docs/brand/final/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

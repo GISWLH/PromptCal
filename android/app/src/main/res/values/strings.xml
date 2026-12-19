@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">PromptCal</string>
+    <string name="share_to_inbox">存到 PromptCal Inbox</string>
+</resources>
