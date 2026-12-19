@@ -46,6 +46,7 @@ const req = mod.request(url, {
       } catch {
         console.log(body);
       }
+      process.exit(0);
     } else {
       console.error(`Upload failed (${res.statusCode}): ${body}`);
       process.exit(1);
