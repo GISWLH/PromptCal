@@ -27,10 +27,26 @@ function route(method: string, path: string, h: Handler) {
 }
 
 // ----- meta -----
+const clientLogs: any[] = [];
 route('GET', '/api/version', ({ query }) => {
   if (query.get('poke') === '1') pokeSync(30);
   return { version: getVersion(), google: syncState(), android: getAndroidRelease() };
 });
+route('POST', '/api/client-log', ({ body }) => {
+  const entry = {
+    at: new Date().toISOString(),
+    tag: String(body?.tag || 'app').slice(0, 64),
+    device: String(body?.device || '').slice(0, 120),
+    appVersion: String(body?.appVersion || '').slice(0, 40),
+    message: String(body?.message || '').slice(0, 1500),
+    ...(body?.extra !== undefined ? { extra: body.extra } : {}),
+  };
+  clientLogs.push(entry);
+  if (clientLogs.length > 100) clientLogs.shift();
+  console.warn('[client-log]', entry.tag, entry.appVersion, entry.device, entry.message);
+  return { ok: true };
+});
+route('GET', '/api/client-log', () => ({ logs: clientLogs.slice(-50) }));
 
 route('GET', '/api/settings', () => {
   const llm = getLlm();

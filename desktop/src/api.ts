@@ -46,7 +46,7 @@ export interface SkillsState { autoSummarize: boolean; skills: SkillInfo[] }
 export interface ReadPreview { skill: string; title: string; author: string | null; site: string | null; published: string | null; chars: number; excerpt: string }
 export interface Settings {
   timezone: string;
-  llm: { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
+  llm: { baseUrl: string; model: string; visionModel?: string; hasKey: boolean; keyHint: string };
   google: { configured: boolean; clientId: string; connected: boolean; email: string | null; lastSync: string | null; lastError: string | null };
   icsPath: string | null;
 }

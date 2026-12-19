@@ -100,9 +100,23 @@ class ShareActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) {
                     if (sharedImageUris.isNotEmpty()) {
-                        images = ImageUtils.processUris(applicationContext, sharedImageUris)
+                        val report = ImageUtils.processUrisWithReport(this@ShareActivity, sharedImageUris)
+                        images = report.images
                         decoding = false
-                        if (images.isEmpty()) {
+                        if (report.errors.isNotEmpty()) {
+                            val summary = report.errors.joinToString(" | ")
+                            if (conn.isConfigured) {
+                                scope.launch { PromptCalClient(conn).reportClientLog("share_image", summary) }
+                            }
+                            if (images.isEmpty()) {
+                                val shortReason = report.errors.firstOrNull()?.substringAfter("err=", "")?.take(60).orEmpty()
+                                errMsg = if (zh) {
+                                    "无法读取分享的图片" + (if (shortReason.isNotBlank()) " ($shortReason)" else "")
+                                } else {
+                                    "Could not decode shared image(s)" + (if (shortReason.isNotBlank()) " ($shortReason)" else "")
+                                }
+                            }
+                        } else if (images.isEmpty()) {
                             errMsg = if (zh) "无法读取分享的图片" else "Could not decode shared image(s)"
                         }
                     }
@@ -133,7 +147,11 @@ class ShareActivity : ComponentActivity() {
                             delay(900)
                             finish()
                         } catch (e: Exception) {
-                            errMsg = e.message ?: if (zh) "发送失败" else "Failed"
+                            val msg = e.message ?: if (zh) "发送失败" else "Failed"
+                            errMsg = msg
+                            if (conn.isConfigured) {
+                                scope.launch { PromptCalClient(conn).reportClientLog("share_inbox", msg) }
+                            }
                             sending = false
                         }
                     }
@@ -180,7 +198,11 @@ class ShareActivity : ComponentActivity() {
                                 }
                             }
                         } catch (e: Exception) {
-                            errMsg = e.message ?: if (zh) "网络错误" else "Network error"
+                            val msg = e.message ?: if (zh) "网络错误" else "Network error"
+                            errMsg = msg
+                            if (conn.isConfigured) {
+                                scope.launch { PromptCalClient(conn).reportClientLog("share_ai", msg) }
+                            }
                             sending = false
                         }
                     }
@@ -418,17 +440,28 @@ class ShareActivity : ComponentActivity() {
             }
             Intent.ACTION_SEND_MULTIPLE -> {
                 val list = IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                if (list != null) out.addAll(list)
+                if (list != null) {
+                    out.addAll(list)
+                } else {
+                    @Suppress("DEPRECATION")
+                    val raw = intent.extras?.get(Intent.EXTRA_STREAM)
+                    if (raw is Iterable<*>) {
+                        raw.filterIsInstance<Uri>().forEach { out.add(it) }
+                    }
+                }
             }
         }
         val clip = intent.clipData
         if (clip != null) {
             for (i in 0 until clip.itemCount) {
                 val u = clip.getItemAt(i).uri ?: continue
-                val mime = try { contentResolver.getType(u) } catch (_: Exception) { null }
-                if (mime?.startsWith("image/") == true || intent.type?.startsWith("image/") == true) {
-                    out.add(u)
-                }
+                val mime = try { contentResolver.getType(u) } catch (_: Throwable) { null }
+                val accept = mime == null ||
+                    mime.startsWith("image/") ||
+                    mime == "application/octet-stream" ||
+                    !mime.startsWith("text/") ||
+                    intent.type?.startsWith("image/") == true
+                if (accept) out.add(u)
             }
         }
         return out.take(ImageUtils.MAX_IMAGES)

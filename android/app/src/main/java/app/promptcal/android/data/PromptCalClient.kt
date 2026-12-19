@@ -298,6 +298,18 @@ class PromptCalClient(initialConfig: ConnConfig) {
     suspend fun pollAgentJob(jobId: String): AgentJobStatus =
         AgentJobStatus.fromJson(reqObj("GET", "/api/agent/jobs/${enc(jobId)}"))
 
+    suspend fun reportClientLog(tag: String, message: String) {
+        if (!config.isConfigured) return
+        runCatching {
+            val body = JSONObject()
+                .put("tag", tag.take(64))
+                .put("message", message.take(1500))
+                .put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (SDK ${android.os.Build.VERSION.SDK_INT})")
+                .put("appVersion", "${app.promptcal.android.BuildConfig.VERSION_NAME} (${app.promptcal.android.BuildConfig.VERSION_CODE})")
+            reqObj("POST", "/api/client-log", body)
+        }
+    }
+
     suspend fun downloadAndroidApk(
         destFile: File,
         expectedSha256: String,

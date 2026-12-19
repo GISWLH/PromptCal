@@ -29,7 +29,6 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/share_to_inbox"
-            android:launchMode="singleTop"
             android:theme="@style/Theme.PromptCal.Share">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

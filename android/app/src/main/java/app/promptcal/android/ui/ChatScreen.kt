@@ -113,11 +113,24 @@ fun ChatScreen(state: AppState) {
     fun attachUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
-            val processed = ImageUtils.processUris(ctx, uris)
-            if (processed.isNotEmpty()) {
-                attached = (attached + processed).take(ImageUtils.MAX_IMAGES)
+            val report = ImageUtils.processUrisWithReport(ctx, uris)
+            if (report.errors.isNotEmpty()) {
+                state.logClientIssue("pick_image", report.errors.joinToString(" | "))
+            }
+            if (report.images.isNotEmpty()) {
+                attached = (attached + report.images).take(ImageUtils.MAX_IMAGES)
+                if (report.errors.isNotEmpty()) {
+                    state.showMessage(
+                        if (zh) "已读取 ${report.images.size}/${uris.size} 张图片"
+                        else "Loaded ${report.images.size}/${uris.size} image(s)",
+                    )
+                }
             } else {
-                state.showMessage(if (zh) "无法读取该图片" else "Could not read image")
+                val hint = report.errors.firstOrNull()?.substringAfter("err=", "")?.take(50).orEmpty()
+                state.showMessage(
+                    if (zh) "无法读取该图片" + (if (hint.isNotBlank()) " ($hint)" else "")
+                    else "Could not read image" + (if (hint.isNotBlank()) " ($hint)" else ""),
+                )
             }
         }
     }

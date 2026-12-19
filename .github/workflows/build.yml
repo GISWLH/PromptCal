@@ -59,7 +59,11 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: PromptCal ${{ github.ref_name }}
           releaseBody: |
-            - **What's new in v0.7.1:**
+            - **What's new in v0.7.2:**
+              - **Android image decoding overhaul:** switched to two-stage `ImageDecoder` + disk-backed temp-file fallback (`openTypedAssetFileDescriptor` / `BitmapFactory.decodeFile`), fixing "无法读取图片" on Motion Photos / Live Photos (> 25 MB), HEIC/AVIF/10-bit Ultra-HDR shots, 50MP+ photos, and cloud/virtual photo picker URIs.
+              - **Android Share Sheet & diagnostics:** removed `singleTop` on `ShareActivity`, broadened `ClipData` / `EXTRA_STREAM` URI handling, passed Activity context for temporary URI read grants, and added automatic error reporting via `/api/client-log`.
+              - **Desktop & Server vision routing:** added optional `Vision model` field under Settings → AI so multimodal image requests can route to a vision-capable model (e.g. `claude-sonnet-4-6`, `gemini-3.8-flash`) independently of the main text model.
+            - **Previously in v0.7.1:**
               - **macOS & desktop calendar to-do fix:** clicking the checkbox inside a calendar grid cell now reliably checks off the to-do instead of opening the editor (`::before` focus overlay fix + enlarged hit area + WebKit `preventDefault`).
               - **Zero-latency optimistic toggles:** checking off To-dos (calendar grid or sidebar) and Inbox items now updates instantaneously without waiting for two sequential network requests or flashing list re-animations.
               - **Android fixed release signing & self-hosted in-app OTA updates:** permanently signed with a dedicated release keystore so future updates install smoothly in place without uninstalling, plus one-tap in-app OTA updates straight from your PromptCal server.

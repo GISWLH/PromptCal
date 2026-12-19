@@ -96,6 +96,11 @@ class AppState(
         snackbarMessage = msg
     }
 
+    fun logClientIssue(tag: String, message: String) {
+        if (!conn.isConfigured || message.isBlank()) return
+        scope.launch { client.reportClientLog(tag, message) }
+    }
+
     fun clearMessage() {
         snackbarMessage = null
     }
@@ -302,6 +307,7 @@ class AppState(
                     showMessage(if (isZh) "已存入 Inbox，AI 正在识图总结…" else "Saved to Inbox; summarizing image…")
                 }
             } catch (e: Exception) {
+                logClientIssue("inbox_create", e.message ?: e.javaClass.simpleName)
                 showMessage(e.message ?: "添加失败")
             }
         }
@@ -485,6 +491,7 @@ class AppState(
                     }
                 }
             } catch (e: Exception) {
+                logClientIssue("agent_chat", e.message ?: e.javaClass.simpleName)
                 val err = ChatMessage("assistant", "⚠ ${e.message ?: "网络错误"}")
                 val updated = chatMessages + err
                 chatMessages = updated

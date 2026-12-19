@@ -55,9 +55,10 @@ function aiTab(s: Settings | null): HTMLElement {
   const base = h('input', { class: 'input', value: s?.llm.baseUrl || 'https://api.deepseek.com', list: 'llm-bases' });
   const key = h('input', { class: 'input', type: 'password', placeholder: s?.llm.hasKey ? `${s.llm.keyHint} — ${t.keyKeep}` : 'sk-...' });
   const model = h('input', { class: 'input', value: s?.llm.model || 'deepseek-chat', list: 'llm-models' });
+  const visionModel = h('input', { class: 'input', value: s?.llm.visionModel || '', placeholder: t.visionModelPh, list: 'llm-vision-models' });
   const st = status();
   const save = async () => {
-    await mutate(() => api('PUT', '/api/settings', { llm: { baseUrl: base.value, model: model.value, apiKey: key.value } }), 'none');
+    await mutate(() => api('PUT', '/api/settings', { llm: { baseUrl: base.value, model: model.value, visionModel: visionModel.value.trim(), apiKey: key.value } }), 'none');
     key.value = '';
     toast(t.saved);
   };
@@ -70,7 +71,8 @@ function aiTab(s: Settings | null): HTMLElement {
   return h('div', { class: 'tab-body' },
     h('datalist', { id: 'llm-bases' }, ...['https://api.deepseek.com', 'https://api.openai.com/v1', 'https://openrouter.ai/api/v1'].map((v) => h('option', { value: v }))),
     h('datalist', { id: 'llm-models' }, ...['deepseek-chat', 'deepseek-reasoner', 'deepseek-v4-flash', 'deepseek-v4-pro'].map((v) => h('option', { value: v }))),
-    field(t.baseUrl, base), field(t.apiKey, key), field(t.model, model),
+    h('datalist', { id: 'llm-vision-models' }, ...['claude-sonnet-4-6', 'gemini-3.8-flash', 'gpt-5.4'].map((v) => h('option', { value: v }))),
+    field(t.baseUrl, base), field(t.apiKey, key), field(t.model, model), field(t.visionModel, visionModel),
     h('div', { class: 'row gap' }, h('button', { class: 'btn primary', onclick: save }, t.save), h('button', { class: 'btn ghost', onclick: test }, t.test), st));
 }
 
