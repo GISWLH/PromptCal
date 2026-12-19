@@ -109,7 +109,9 @@ jobs:
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
 
       - name: Verify APK signing certificate
-        run: keytool -printcert -jarfile android/app/build/outputs/apk/release/app-release.apk | grep -E "Owner:|SHA256:"
+        run: |
+          APKSIGNER="$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
 
       - name: Stage APK with versioned filename
         run: |
