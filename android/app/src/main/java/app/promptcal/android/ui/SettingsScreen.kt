@@ -127,7 +127,7 @@ fun SettingsScreen(state: AppState) {
                                         .clip(pShape)
                                         .background(c.paper)
                                         .border(if (sel) 1.5.dp else 1.1.dp, if (sel) c.ink else c.lineStrong, pShape)
-                                        .clickable { state.setPalette(pid) }
+                                        .clickable { state.updatePalette(pid) }
                                         .padding(10.dp),
                                 ) {
                                     Row {
@@ -189,7 +189,7 @@ fun SettingsScreen(state: AppState) {
                             "off" to (if (zh) "关闭" else "Off"),
                         ),
                         selected = state.motion,
-                        onSelect = { state.setMotion(it) },
+                        onSelect = { state.updateMotion(it) },
                     )
 
                     Spacer(Modifier.height(8.dp))
@@ -200,7 +200,7 @@ fun SettingsScreen(state: AppState) {
                         Text(if (zh) "流动等高线" else "Topographic contours", fontSize = 13.sp, color = c.text, modifier = Modifier.weight(1f))
                         Switch(
                             checked = state.contours,
-                            onCheckedChange = { state.setContours(it) },
+                            onCheckedChange = { state.updateContours(it) },
                             colors = SwitchDefaults.colors(checkedThumbColor = c.paper, checkedTrackColor = c.ink),
                         )
                     }

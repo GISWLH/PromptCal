@@ -88,17 +88,17 @@ class AppState(
         prefs.saveTheme(mode)
     }
 
-    fun setPalette(name: String) {
+    fun updatePalette(name: String) {
         palette = name
         prefs.savePalette(name)
     }
 
-    fun setMotion(mode: String) {
+    fun updateMotion(mode: String) {
         motion = mode
         prefs.saveMotion(mode)
     }
 
-    fun setContours(on: Boolean) {
+    fun updateContours(on: Boolean) {
         contours = on
         prefs.saveContours(on)
     }
@@ -109,7 +109,7 @@ class AppState(
         prefs.saveArtSeed(next)
     }
 
-    fun setCalView(view: String) {
+    fun updateCalView(view: String) {
         calView = view
         prefs.saveCalView(view)
     }

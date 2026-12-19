@@ -198,7 +198,7 @@ fun CalendarScreen(state: AppState) {
                         "agenda" to (if (zh) "日程" else "List"),
                     ),
                     selected = view,
-                    onSelect = { state.setCalView(it) },
+                    onSelect = { state.updateCalView(it) },
                 )
             }
 
